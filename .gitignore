@@ -5,6 +5,7 @@
 .idea/
 
 # Temporary files and local runtime output
+tmp/
 tmp_*
 *.tmp
 *.log

@@ -1,0 +1,71 @@
+{
+  "frame_width": 48,
+  "frame_height": 36,
+  "foot_y": 32,
+  "facing": "right",
+  "animations": {
+    "idle": {
+      "sheet": "idle.png",
+      "frames": 4,
+      "fps": 6,
+      "loop": true,
+      "duration_ticks": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "walk": {
+      "sheet": "walk.png",
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "duration_ticks": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "attack": {
+      "sheet": "attack.png",
+      "frames": 5,
+      "fps": 12,
+      "loop": false,
+      "duration_ticks": [
+        1.6,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "hit": {
+      "sheet": "hit.png",
+      "frames": 3,
+      "fps": 10,
+      "loop": false,
+      "duration_ticks": [
+        1,
+        1,
+        1
+      ]
+    },
+    "death": {
+      "sheet": "death.png",
+      "frames": 5,
+      "fps": 8,
+      "loop": false,
+      "duration_ticks": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  }
+}

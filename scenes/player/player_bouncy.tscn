@@ -1,0 +1,94 @@
+[gd_scene format=3]
+
+; 需求编号：未提供【Q弹单图主角】
+; 功能：以脚底为原点组合身体、球棒和落地特效。
+; @author liusai
+
+[ext_resource type="Script" path="res://scripts/player/player_bouncy.gd" id="1_player"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/Animations/Aligned/idle_01.png" id="2_idle"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/Weapons/baseball_bat.png" id="3_bat"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Effects/weapon_swing_01.png" id="4_arc"]
+
+[sub_resource type="Gradient" id="ShadowRamp"]
+offsets = PackedFloat32Array(0, 0.53, 1)
+colors = PackedColorArray(0.06, 0.035, 0.026, 0.85, 0.06, 0.035, 0.026, 0.58, 0.06, 0.035, 0.026, 0)
+
+[sub_resource type="GradientTexture2D" id="Shadow"]
+gradient = SubResource("ShadowRamp")
+width = 256
+height = 30
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="Gradient" id="DotRamp"]
+offsets = PackedFloat32Array(0.7, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="Dot"]
+gradient = SubResource("DotRamp")
+width = 16
+height = 16
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="Gradient" id="DustFade"]
+offsets = PackedFloat32Array(0, 0.23, 1)
+colors = PackedColorArray(0.87, 0.76, 0.65, 0.88, 0.81, 0.73, 0.67, 0.74, 0.74, 0.68, 0.63, 0)
+
+[node name="PlayerBouncy" type="Node2D"]
+script = ExtResource("1_player")
+
+[node name="FootShadow" type="Sprite2D" parent="."]
+texture = SubResource("Shadow")
+
+[node name="Facing" type="Node2D" parent="."]
+
+[node name="BodyRoot" type="Node2D" parent="Facing"]
+texture_filter = 1
+
+[node name="BodySprite" type="Sprite2D" parent="Facing/BodyRoot"]
+texture = ExtResource("2_idle")
+centered = false
+offset = Vector2(-240, -435)
+
+[node name="WeaponSprite" type="Sprite2D" parent="Facing/BodyRoot"]
+position = Vector2(40, -80)
+rotation = -1.962
+scale = Vector2(0.59, 0.59)
+texture = ExtResource("3_bat")
+centered = false
+offset = Vector2(-146, -382)
+
+[node name="Glove" type="Polygon2D" parent="Facing/BodyRoot"]
+position = Vector2(-240, -435)
+texture = ExtResource("2_idle")
+polygon = PackedVector2Array(266, 333, 297, 333, 300, 345, 302, 356, 298, 364, 288, 370, 271, 370, 263, 365, 259, 359, 260, 351, 266, 345)
+uv = PackedVector2Array(266, 333, 297, 333, 300, 345, 302, 356, 298, 364, 288, 370, 271, 370, 263, 365, 259, 359, 260, 351, 266, 345)
+
+[node name="AttackEffect" type="Sprite2D" parent="Facing"]
+visible = false
+texture_filter = 1
+texture = ExtResource("4_arc")
+flip_h = true
+modulate = Color(1.7, 1.5, 1.4, 1)
+
+[node name="Dust" type="CPUParticles2D" parent="."]
+position = Vector2(0, -6)
+emitting = false
+amount = 5
+lifetime = 0.29
+one_shot = true
+explosiveness = 1.0
+texture = SubResource("Dot")
+emission_shape = 3
+emission_rect_extents = Vector2(78, 2)
+direction = Vector2(0, -1)
+spread = 62.0
+gravity = Vector2(0, 240)
+initial_velocity_min = 95.0
+initial_velocity_max = 170.0
+scale_amount_min = 0.45
+scale_amount_max = 0.98
+color_ramp = SubResource("DustFade")

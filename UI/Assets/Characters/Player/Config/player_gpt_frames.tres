@@ -1,0 +1,203 @@
+[gd_resource type="SpriteFrames" load_steps=43 format=3]
+
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_01.png" id="1_idle_01"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_02.png" id="2_idle_02"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_03.png" id="3_idle_03"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_04.png" id="4_idle_04"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_05.png" id="5_idle_05"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_06.png" id="6_idle_06"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_01.png" id="7_walk_01"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_02.png" id="8_walk_02"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_03.png" id="9_walk_03"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_04.png" id="10_walk_04"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_05.png" id="11_walk_05"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_06.png" id="12_walk_06"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_07.png" id="13_walk_07"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_08.png" id="14_walk_08"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/attack/attack_01.png" id="15_attack_01"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/attack/attack_02.png" id="16_attack_02"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/attack/attack_03.png" id="17_attack_03"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/attack/attack_04.png" id="18_attack_04"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/attack/attack_05.png" id="19_attack_05"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/attack/attack_06.png" id="20_attack_06"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_01.png" id="21_hs_01"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_02.png" id="22_hs_02"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_03.png" id="23_hs_03"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_04.png" id="24_hs_04"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_05.png" id="25_hs_05"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_06.png" id="26_hs_06"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_07.png" id="27_hs_07"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_08.png" id="28_hs_08"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_01.png" id="29_bd_01"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_02.png" id="30_bd_02"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_03.png" id="31_bd_03"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_04.png" id="32_bd_04"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_05.png" id="33_bd_05"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_06.png" id="34_bd_06"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_07.png" id="35_bd_07"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_08.png" id="36_bd_08"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_01.png" id="37_tp_01"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_02.png" id="38_tp_02"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_03.png" id="39_tp_03"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_04.png" id="40_tp_04"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_05.png" id="41_tp_05"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_06.png" id="42_tp_06"]
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("1_idle_01")
+}, {
+"duration": 1.0,
+"texture": ExtResource("2_idle_02")
+}, {
+"duration": 1.0,
+"texture": ExtResource("3_idle_03")
+}, {
+"duration": 1.0,
+"texture": ExtResource("4_idle_04")
+}, {
+"duration": 1.0,
+"texture": ExtResource("5_idle_05")
+}, {
+"duration": 1.0,
+"texture": ExtResource("6_idle_06")
+}],
+"loop": true,
+"name": &"idle",
+"speed": 7.5
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("7_walk_01")
+}, {
+"duration": 1.0,
+"texture": ExtResource("8_walk_02")
+}, {
+"duration": 1.0,
+"texture": ExtResource("9_walk_03")
+}, {
+"duration": 1.0,
+"texture": ExtResource("10_walk_04")
+}, {
+"duration": 1.0,
+"texture": ExtResource("11_walk_05")
+}, {
+"duration": 1.0,
+"texture": ExtResource("12_walk_06")
+}, {
+"duration": 1.0,
+"texture": ExtResource("13_walk_07")
+}, {
+"duration": 1.0,
+"texture": ExtResource("14_walk_08")
+}],
+"loop": true,
+"name": &"walk",
+"speed": 8.0
+}, {
+"frames": [{
+"duration": 1.3,
+"texture": ExtResource("15_attack_01")
+}, {
+"duration": 1.2,
+"texture": ExtResource("16_attack_02")
+}, {
+"duration": 0.85,
+"texture": ExtResource("17_attack_03")
+}, {
+"duration": 1.1,
+"texture": ExtResource("18_attack_04")
+}, {
+"duration": 0.9,
+"texture": ExtResource("19_attack_05")
+}, {
+"duration": 1.0,
+"texture": ExtResource("20_attack_06")
+}],
+"loop": false,
+"name": &"attack",
+"speed": 10.5
+}, {
+"frames": [{
+"duration": 0.9,
+"texture": ExtResource("21_hs_01")
+}, {
+"duration": 1.1,
+"texture": ExtResource("22_hs_02")
+}, {
+"duration": 1.2,
+"texture": ExtResource("23_hs_03")
+}, {
+"duration": 0.8,
+"texture": ExtResource("24_hs_04")
+}, {
+"duration": 0.9,
+"texture": ExtResource("25_hs_05")
+}, {
+"duration": 0.95,
+"texture": ExtResource("26_hs_06")
+}, {
+"duration": 1.0,
+"texture": ExtResource("27_hs_07")
+}, {
+"duration": 1.0,
+"texture": ExtResource("28_hs_08")
+}],
+"loop": false,
+"name": &"heavy_swing",
+"speed": 12.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("29_bd_01")
+}, {
+"duration": 1.0,
+"texture": ExtResource("30_bd_02")
+}, {
+"duration": 1.0,
+"texture": ExtResource("31_bd_03")
+}, {
+"duration": 1.0,
+"texture": ExtResource("32_bd_04")
+}, {
+"duration": 1.0,
+"texture": ExtResource("33_bd_05")
+}, {
+"duration": 1.0,
+"texture": ExtResource("34_bd_06")
+}, {
+"duration": 1.35,
+"texture": ExtResource("35_bd_07")
+}, {
+"duration": 1.0,
+"texture": ExtResource("36_bd_08")
+}],
+"loop": false,
+"name": &"bandage",
+"speed": 10.5
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("37_tp_01")
+}, {
+"duration": 1.0,
+"texture": ExtResource("38_tp_02")
+}, {
+"duration": 1.2,
+"texture": ExtResource("39_tp_03")
+}, {
+"duration": 0.9,
+"texture": ExtResource("40_tp_04")
+}, {
+"duration": 0.95,
+"texture": ExtResource("41_tp_05")
+}, {
+"duration": 1.0,
+"texture": ExtResource("42_tp_06")
+}],
+"loop": false,
+"name": &"toss_pipe",
+"speed": 11.5
+}]

@@ -19,23 +19,40 @@ const DATA_LOADER = preload("res://scripts/core/data_loader.gd")
 const DAMAGE_POPUP_SCENE: PackedScene = preload("res://scenes/ui/damage_popup.tscn")
 const HIT_EFFECT_TEXTURE: Texture2D = preload("res://UI/Assets/Effects/melee_hit_01.png")
 const WEAPON_DATA_PATH: String = "res://data/weapons/baseball_bat.json"
-const ANIMATION_DATA_PATH: String = "res://UI/Assets/Characters/Player/Config/animation_data.json"
-const ANIMATION_TEXTURE_PATHS := {
-    "idle": "res://UI/Assets/Characters/Player/Animations/idle.png",
-    "walk": "res://UI/Assets/Characters/Player/Animations/walk.png",
-    "attack": "res://UI/Assets/Characters/Player/Animations/attack.png",
-    "hit": "res://UI/Assets/Characters/Player/Animations/hit.png",
-    "death": "res://UI/Assets/Characters/Player/Animations/death.png",
-}
 const ATTACK_RANGE: float = 60.0
 const ATTACK_ANIMATION_DURATION: float = 0.625
 const ATTACK_HIT_DELAY: float = 0.25
 const HIT_ANIMATION_DURATION: float = 0.3
 const RESPAWN_DELAY: float = 3.0
 
+# 对齐帧中靠近镜头的手套中心，按动画帧序排列。
+const GRIP_POINTS := {
+    &"idle": [Vector2(280, 353), Vector2(280, 352), Vector2(280, 351), Vector2(280, 352)],
+    &"walk": [
+        Vector2(258, 355), Vector2(192, 328), Vector2(294, 344), Vector2(286, 346),
+        Vector2(286, 351), Vector2(287, 343), Vector2(288, 346), Vector2(290, 346),
+        Vector2(290, 350), Vector2(294, 346), Vector2(289, 344), Vector2(253, 357),
+    ],
+    &"attack": [Vector2(198, 342), Vector2(305, 271), Vector2(140, 296), Vector2(136, 312), Vector2(217, 329)],
+    &"hit": [Vector2(255, 334), Vector2(233, 310), Vector2(244, 344)],
+    # 第二帧松手后，握柄滑到手套前方。
+    &"death": [Vector2(217, 352), Vector2(214, 415), Vector2(183, 440), Vector2(172, 443), Vector2(172, 443), Vector2(172, 443)],
+}
+
+# 棒图握点 (164, 367)，棒头沿右上方 46.4 度延伸。
+const BAT_TEXTURE_ANGLE := 46.4
+const BAT_GRIP := Vector2(164, 367)
+const FRAME_CENTER := Vector2(256, 256)
+# 每帧起止仰角。0 度水平向前，90 度竖直向上。
+const BAT_ANGLES := {
+    &"attack": [Vector2(16, 26), Vector2(145, 122), Vector2(40, -6), Vector2(-6, -14), Vector2(-10, 16)],
+    &"hit": [Vector2(13, -5), Vector2(171, 159), Vector2(-7, 16)],
+    &"death": [Vector2(12, -12), Vector2(-1, 0), Vector2(0, 1), Vector2(1, 0), Vector2.ZERO, Vector2.ZERO],
+}
 signal health_changed(current: int, maximum: int)
 
 @export var max_hp: int = 100
+@export var preview_mode := false
 
 var current_state: State = State.WALK
 var direction: float = 1.0
@@ -52,25 +69,91 @@ var spawn_position: Vector2
 var pending_target: Node2D
 var pending_damage: int = 0
 var pending_attack_timer: float = 0.0
+var game_manager: Node
 
 @onready var sprite: AnimatedSprite2D = $AnimatedSprite2D
+@onready var weapon: Sprite2D = $WeaponSprite
 @onready var attack_effect: Sprite2D = $AttackEffect
-@onready var game_manager: Node = get_node("/root/GameManager")
 
+## 1. 载入角色动画。2. 只在战斗中读取武器数据并限制位置。
 func _ready() -> void:
-    _setup_animations()
+    # 步骤1：预览和战斗共用动画、握点和特效。
+    sprite.sprite_frames = load("res://UI/Assets/Characters/Player/Config/player_sprite_frames.tres")
     sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+    weapon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
     attack_effect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+    direction = -1.0
+    current_state = State.IDLE
+    _play_animation("idle")
+
+    # 步骤2：预览不巡逻，也不初始化战斗数据。
+    if preview_mode:
+        set_physics_process(false)
+        return
+    game_manager = get_node("/root/GameManager")
     var weapon_data := DATA_LOADER.load_json(WEAPON_DATA_PATH)
     attack_damage = int(weapon_data.get("attack", attack_damage))
     attack_interval = float(weapon_data.get("attack_speed", attack_interval))
     hp = max_hp
     spawn_position = global_position
-    direction = -1.0
-    current_state = State.IDLE
-    attack_effect.visible = false
     _clamp_to_battle_area()
-    _play_animation("idle")
+
+
+func _process(_delta: float) -> void:
+    _update_weapon_pose()
+
+
+## 1. 从当前帧读取手套位置。2. 镜像握点和棒身。3. 同步闪光和挥击弧。
+func _update_weapon_pose() -> void:
+    # 步骤1：左向原图以鞋底为基准，倒地后握柄向前滑出。
+    var action := sprite.animation
+    var frame := sprite.frame
+    var progress := sprite.frame_progress
+    var grip: Vector2 = GRIP_POINTS[action][frame]
+    if action == &"death" and frame == 1:
+        grip = grip.lerp(GRIP_POINTS[action][2], progress * progress)
+
+    # 步骤2：球棍原图朝右，身体原图朝左。
+    var hand := grip - FRAME_CENTER
+    hand.x *= -direction
+    sprite.flip_h = direction > 0.0
+    weapon.position = sprite.position + hand * sprite.scale
+    weapon.set_instance_shader_parameter(&"held", action != &"death" or frame == 0)
+    weapon.flip_h = direction < 0.0
+    weapon.offset = (FRAME_CENTER - BAT_GRIP) * Vector2(direction, 1.0)
+    var angle := _bat_angle(action, frame, progress)
+    weapon.rotation_degrees = direction * (BAT_TEXTURE_ANGLE - angle)
+
+    # 步骤3：离开受击或攻击帧时，立即清除旧效果。
+    var flash := 0.0
+    if action == &"hit" and frame == 0:
+        flash = 1.0 - smoothstep(0.25, 1.0, progress)
+    sprite.modulate = Color.WHITE.lerp(Color(1.85, 1.65, 1.45), flash)
+    attack_effect.visible = action == &"attack" and (frame == 2 or frame == 3)
+    if attack_effect.visible:
+        var sweep := frame - 2 + progress
+        attack_effect.flip_h = direction < 0.0
+        attack_effect.rotation = deg_to_rad(-direction * angle)
+        attack_effect.position = weapon.position + Vector2(direction * 40.0, 0.0).rotated(attack_effect.rotation)
+        attack_effect.modulate = Color(1.05, 1.18, 1.45, 1.0 - smoothstep(0.6, 2.0, sweep))
+
+
+## 1. 随呼吸和步伐摆动。2. 按挥棒、受击和倒地的进度转动。
+func _bat_angle(action: StringName, frame: int, progress: float) -> float:
+    # 步骤1：用动画进度计算摆幅，变速时手和棒一起动。
+    var phase := TAU * (frame + progress) / sprite.sprite_frames.get_frame_count(action)
+    if action == &"idle":
+        return 16.0 + 2.0 * sin(phase)
+    if action == &"walk":
+        return 13.0 + 3.0 * sin(phase * 2.0)
+
+    # 步骤2：抬手时举到肩后，伸手时从脸外向前挥。
+    var angles: Vector2 = BAT_ANGLES[action][frame]
+    var weight := smoothstep(0.0, 1.0, progress)
+    if action == &"attack" and frame == 2:
+        weight = 1.0 - (1.0 - progress) * (1.0 - progress)
+    return lerpf(angles.x, angles.y, weight)
+
 
 func _physics_process(delta: float) -> void:
     if current_state == State.DEATH:
@@ -90,7 +173,6 @@ func _physics_process(delta: float) -> void:
         current_state = State.ATTACK
     else:
         current_state = State.IDLE
-        _play_animation("idle")
 
     # 攻击/受击演出期间锁定位置，避免出现边挥棒边后退的视觉错误。
     if hit_timer > 0.0 or animation_timer > 0.0:
@@ -113,12 +195,11 @@ func _physics_process(delta: float) -> void:
         elif global_position.x >= PATROL_RIGHT and direction > 0.0:
             direction = -1.0
         current_state = State.WALK
-        _play_animation("walk")
 
     move_and_slide()
     _clamp_to_battle_area()
-    # The supplied character art faces left by default, so flip only while moving right.
-    sprite.flip_h = direction > 0.0
+    # 确定朝向后只播一次，避免每帧重播走路。
+    _play_animation("walk" if current_state == State.WALK else "idle")
     if is_instance_valid(attack_target) and attack_cooldown == 0.0:
         _auto_attack()
         attack_cooldown = attack_interval
@@ -131,7 +212,6 @@ func _auto_attack() -> void:
     current_state = State.ATTACK
     animation_timer = ATTACK_ANIMATION_DURATION
     _play_animation("attack")
-    _show_attack_effect()
     last_attack_damage = attack_damage + game_manager.weapon_bonus_damage
     pending_target = target
     pending_damage = last_attack_damage
@@ -146,19 +226,6 @@ func _resolve_pending_attack() -> void:
     _spawn_hit_effect(target)
     target.take_damage(pending_damage)
     attack_count += 1
-
-func _show_attack_effect() -> void:
-    attack_effect.visible = true
-    attack_effect.modulate.a = 1.0
-    attack_effect.scale = Vector2.ONE * 0.09
-    attack_effect.flip_h = direction > 0.0
-    attack_effect.position = Vector2(-58.0 if direction < 0.0 else 58.0, -72.0)
-    var tween := attack_effect.create_tween()
-    tween.tween_property(attack_effect, "modulate:a", 0.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-    tween.tween_callback(_hide_attack_effect)
-
-func _hide_attack_effect() -> void:
-    attack_effect.visible = false
 
 func _spawn_hit_effect(target: Node2D) -> void:
     var effect := Sprite2D.new()
@@ -236,44 +303,12 @@ func _spawn_damage_popup(value: int, color: Color) -> void:
     get_tree().current_scene.add_child(popup)
     popup.setup(value, color)
 
-func _setup_animations() -> void:
-    var frames := SpriteFrames.new()
-    if frames.has_animation("default"):
-        frames.remove_animation("default")
-    var config_data := DATA_LOADER.load_json(ANIMATION_DATA_PATH)
-    var animation_config: Dictionary = config_data.get("animations", {})
-    for animation_name in ANIMATION_TEXTURE_PATHS:
-        var fallback_frames := 1
-        var fallback_fps := 6.0
-        var fallback_loop: bool = animation_name in ["idle", "walk"]
-        var spec: Dictionary = animation_config.get(animation_name, {})
-        var frame_count := maxi(int(spec.get("frames", fallback_frames)), 1)
-        var fps := maxf(float(spec.get("fps", fallback_fps)), 1.0)
-        var loop := bool(spec.get("loop", fallback_loop))
-        var rects: Array = spec.get("rects", [])
-        _add_sheet_animation(frames, animation_name, ANIMATION_TEXTURE_PATHS[animation_name], frame_count, fps, loop, rects)
-    sprite.sprite_frames = frames
-
-func _add_sheet_animation(frames: SpriteFrames, animation_name: String, texture_path: String, frame_count: int, fps: float, loop: bool, rects: Array = []) -> void:
-    var texture := load(texture_path) as Texture2D
-    if texture == null:
-        push_warning("Player animation texture missing: %s" % texture_path)
-        return
-    frames.add_animation(animation_name)
-    frames.set_animation_speed(animation_name, fps)
-    frames.set_animation_loop(animation_name, loop)
-    for index in frame_count:
-        var atlas := AtlasTexture.new()
-        atlas.atlas = texture
-        atlas.filter_clip = true
-        if rects.size() == frame_count and rects[index] is Array and rects[index].size() == 4:
-            var values: Array = rects[index]
-            atlas.region = Rect2(float(values[0]), float(values[1]), float(values[2]), float(values[3]))
-        else:
-            var frame_width := texture.get_width() / float(frame_count)
-            atlas.region = Rect2(frame_width * index, 0.0, frame_width, texture.get_height())
-        frames.add_frame(animation_name, atlas)
-
+## 1. 切换动作或重新受击时从头播放。2. 立即对齐武器。
 func _play_animation(animation_name: String) -> void:
-    if sprite.animation != StringName(animation_name):
-        sprite.play(animation_name)
+    # 步骤1：循环动作保持进度，重复受击重新闪亮。
+    if sprite.animation == StringName(animation_name) and sprite.is_playing() and animation_name != "hit":
+        return
+    sprite.stop()
+    sprite.play(animation_name)
+    # 步骤2：转身时同步手套和球棍。
+    _update_weapon_pose()

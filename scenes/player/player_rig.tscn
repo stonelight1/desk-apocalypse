@@ -1,0 +1,58 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/player/player_rig.gd" id="1_rig"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/Weapons/baseball_bat.png" id="2_bat"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Effects/weapon_swing_01.png" id="3_fx"]
+
+[sub_resource type="Shader" id="Shader_flash"]
+code = "shader_type canvas_item;
+uniform float flash : hint_range(0.0, 1.0) = 0.0;
+void fragment() {
+    COLOR.rgb = mix(COLOR.rgb, vec3(1.0), flash);
+}"
+
+[sub_resource type="ShaderMaterial" id="Material_flash"]
+resource_local_to_scene = true
+shader = SubResource("Shader_flash")
+
+[node name="PlayerRig" type="Node2D"]
+script = ExtResource("1_rig")
+
+[node name="Facing" type="Node2D" parent="."]
+
+[node name="Pose" type="Node2D" parent="Facing"]
+material = SubResource("Material_flash")
+
+[node name="leg_back" type="Sprite2D" parent="Facing/Pose"]
+
+[node name="leg_front" type="Sprite2D" parent="Facing/Pose"]
+
+[node name="Upper" type="Node2D" parent="Facing/Pose"]
+
+[node name="scarf_tail" type="Sprite2D" parent="Facing/Pose/Upper"]
+
+[node name="backpack" type="Sprite2D" parent="Facing/Pose/Upper"]
+
+[node name="arm_back" type="Sprite2D" parent="Facing/Pose/Upper"]
+
+[node name="torso" type="Sprite2D" parent="Facing/Pose/Upper"]
+
+[node name="head" type="Sprite2D" parent="Facing/Pose/Upper"]
+
+[node name="arm_front" type="Sprite2D" parent="Facing/Pose/Upper"]
+
+[node name="WeaponSprite" type="Sprite2D" parent="Facing/Pose/Upper/arm_front"]
+z_index = -1
+texture = ExtResource("2_bat")
+scale = Vector2(0.52, 0.52)
+centered = false
+offset = Vector2(-164, -367)
+
+[node name="AttackEffect" type="Sprite2D" parent="Facing"]
+texture = ExtResource("3_fx")
+flip_h = true
+z_index = 90
+scale = Vector2(0.16, 0.18)
+visible = false
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]

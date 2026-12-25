@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/vertical_slice/desk_slice.gd" id="1_slice"]
+
+[node name="DeskSlice" type="Node2D"]
+script = ExtResource("1_slice")

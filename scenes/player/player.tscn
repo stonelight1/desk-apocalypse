@@ -1,7 +1,25 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/player/player_controller.gd" id="1_player_script"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Effects/weapon_swing_01.png" id="2_attack_effect"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/Weapons/baseball_bat.png" id="3_bat"]
+
+[sub_resource type="Shader" id="Shader_grip"]
+code = "shader_type canvas_item;
+
+instance uniform bool held = true;
+
+void fragment() {
+    // 手套遮住握柄中段，脱手时显示完整球棍。
+    if (held) {
+        float radius = distance(UV / TEXTURE_PIXEL_SIZE, vec2(164.0, 367.0));
+        COLOR.a *= smoothstep(28.0, 30.0, radius);
+    }
+}
+"
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_grip"]
+shader = SubResource("Shader_grip")
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_player"]
 radius = 52.0
@@ -12,20 +30,28 @@ collision_mask = 1
 script = ExtResource("1_player_script")
 
 [node name="FootShadow" type="Polygon2D" parent="."]
-position = Vector2(0, 34)
-z_index = -1
-polygon = PackedVector2Array(-48, 0, -40, -7, -24, -11, 0, -13, 24, -11, 40, -7, 48, 0, 40, 7, 24, 11, 0, 13, -24, 11, -40, 7)
-color = Color(0.035, 0.022, 0.018, 0.42)
+polygon = PackedVector2Array(-38, 0, -35, -3, -27, -5, -15, -6.5, 0, -7, 15, -6.5, 27, -5, 35, -3, 38, 0, 35, 3, 27, 5, 15, 6.5, 0, 7, -15, 6.5, -27, 5, -35, 3)
+color = Color(0.035, 0.022, 0.018, 0.38)
 
 [node name="AnimatedSprite2D" type="AnimatedSprite2D" parent="."]
-position = Vector2(0, -50)
+position = Vector2(0, -53.7)
 scale = Vector2(0.3, 0.3)
 
+[node name="WeaponSprite" type="Sprite2D" parent="."]
+material = SubResource("ShaderMaterial_grip")
+position = Vector2(7.2, -24.6)
+rotation = -0.53058
+z_index = 1
+scale = Vector2(0.18, 0.18)
+texture = ExtResource("3_bat")
+offset = Vector2(-92, -111)
+flip_h = true
+
 [node name="AttackEffect" type="Sprite2D" parent="."]
-position = Vector2(-58, -72)
-z_index = 6
-scale = Vector2(0.09, 0.09)
+position = Vector2(-76, -48)
+scale = Vector2(0.055, 0.064)
 texture = ExtResource("2_attack_effect")
+flip_h = true
 visible = false
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="."]

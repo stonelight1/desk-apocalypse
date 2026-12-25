@@ -166,21 +166,28 @@ func _spawn_damage_popup(value: int, color: Color) -> void:
 	popup.setup(value, color)
 
 func _setup_animations() -> void:
+	# 优先加载现成 24 帧独立贴图资源，避免依赖不存在的整图。
+	var res := load("res://UI/Assets/Characters/Zombie/Basic/Config/zombie_sprite_frames.tres") as SpriteFrames
+	if res == null:
+		push_warning("Zombie sprite_frames missing")
+		return
 	var frames := SpriteFrames.new()
 	if frames.has_animation("default"):
 		frames.remove_animation("default")
-	var config_data := DATA_LOADER.load_json(ANIMATION_DATA_PATH)
-	var animation_config: Dictionary = config_data.get("animations", {})
-	for animation_name in ANIMATION_TEXTURE_PATHS:
-		var fallback_frames := 1
-		var fallback_fps := 6.0
-		var fallback_loop: bool = animation_name in ["idle", "walk"]
-		var spec: Dictionary = animation_config.get(animation_name, {})
-		var frame_count := maxi(int(spec.get("frames", fallback_frames)), 1)
-		var fps := maxf(float(spec.get("fps", fallback_fps)), 1.0)
-		var loop := bool(spec.get("loop", fallback_loop))
-		var rects: Array = spec.get("rects", [])
-		_add_sheet_animation(frames, animation_name, ANIMATION_TEXTURE_PATHS[animation_name], frame_count, fps, loop, rects)
+	var name_map := {
+		"zombie_idle": "idle",
+		"zombie_walk": "walk",
+		"zombie_attack": "attack",
+		"zombie_hit": "hit",
+		"zombie_death": "death",
+	}
+	for src_name in res.get_animation_names():
+		var dst_name: String = name_map.get(String(src_name), String(src_name))
+		frames.add_animation(dst_name)
+		frames.set_animation_speed(dst_name, res.get_animation_speed(src_name))
+		frames.set_animation_loop(dst_name, res.get_animation_loop(src_name))
+		for i in res.get_frame_count(src_name):
+			frames.add_frame(dst_name, res.get_frame_texture(src_name, i), res.get_frame_duration(src_name, i))
 	sprite.sprite_frames = frames
 
 func _add_sheet_animation(frames: SpriteFrames, animation_name: String, texture_path: String, frame_count: int, fps: float, loop: bool, rects: Array = []) -> void:

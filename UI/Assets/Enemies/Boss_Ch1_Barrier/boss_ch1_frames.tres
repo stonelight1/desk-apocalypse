@@ -1,0 +1,79 @@
+[gd_resource type="SpriteFrames" load_steps=17 format=3]
+
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/walk/walk_01.png" id="1_w01"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/walk/walk_02.png" id="2_w02"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/walk/walk_03.png" id="3_w03"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/walk/walk_04.png" id="4_w04"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/walk/walk_05.png" id="5_w05"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/walk/walk_06.png" id="6_w06"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/walk/walk_07.png" id="7_w07"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/walk/walk_08.png" id="8_w08"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/slam/slam_01.png" id="9_s01"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/slam/slam_02.png" id="10_s02"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/slam/slam_03.png" id="11_s03"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/slam/slam_04.png" id="12_s04"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/slam/slam_05.png" id="13_s05"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/slam/slam_06.png" id="14_s06"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/slam/slam_07.png" id="15_s07"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/Boss_Ch1_Barrier/slam/slam_08.png" id="16_s08"]
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("1_w01")
+}, {
+"duration": 1.0,
+"texture": ExtResource("2_w02")
+}, {
+"duration": 1.0,
+"texture": ExtResource("3_w03")
+}, {
+"duration": 1.0,
+"texture": ExtResource("4_w04")
+}, {
+"duration": 1.0,
+"texture": ExtResource("5_w05")
+}, {
+"duration": 1.0,
+"texture": ExtResource("6_w06")
+}, {
+"duration": 1.0,
+"texture": ExtResource("7_w07")
+}, {
+"duration": 1.0,
+"texture": ExtResource("8_w08")
+}],
+"loop": true,
+"name": &"walk",
+"speed": 7.5
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("9_s01")
+}, {
+"duration": 1.0,
+"texture": ExtResource("10_s02")
+}, {
+"duration": 1.35,
+"texture": ExtResource("11_s03")
+}, {
+"duration": 1.25,
+"texture": ExtResource("12_s04")
+}, {
+"duration": 0.9,
+"texture": ExtResource("13_s05")
+}, {
+"duration": 1.1,
+"texture": ExtResource("14_s06")
+}, {
+"duration": 1.0,
+"texture": ExtResource("15_s07")
+}, {
+"duration": 1.0,
+"texture": ExtResource("16_s08")
+}],
+"loop": false,
+"name": &"slam",
+"speed": 10.0
+}]

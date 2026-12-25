@@ -10,16 +10,20 @@ config_version=5
 
 [application]
 
-config/name="桌边末日"
-run/main_scene="res://scenes/Main.tscn"
+config/name="桌边末日 - 新版"
+run/main_scene="res://scenes/vertical_slice/desk_slice.tscn"
 config/features=PackedStringArray("4.6")
+
+[autoload]
+
+GameManager="*res://scripts/core/game_manager.gd"
 
 [display]
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
-window/size/window_width_override=640
-window/size/window_height_override=360
+window/size/window_width_override=960
+window/size/window_height_override=540
 window/stretch/mode="canvas_items"
 
 [rendering]

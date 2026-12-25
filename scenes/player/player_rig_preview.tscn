@@ -1,0 +1,53 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/player/player_rig_preview.gd" id="1_preview"]
+[ext_resource type="PackedScene" path="res://scenes/player/player_rig.tscn" id="2_rig"]
+
+[sub_resource type="Shader" id="Shader_stage"]
+code = "shader_type canvas_item;
+void fragment() {
+    float d = length((UV - vec2(0.5,0.46)) * vec2(1.4,1.0));
+    COLOR = vec4(mix(vec3(0.252,0.228,0.218),vec3(0.133,0.122,0.12),smoothstep(0.0,0.84,d)),1.0);
+}"
+
+[sub_resource type="ShaderMaterial" id="Stage"]
+shader = SubResource("Shader_stage")
+
+[node name="PlayerRigPreview" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_preview")
+
+[node name="Backdrop" type="ColorRect" parent="."]
+material = SubResource("Stage")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Ground" type="Node2D" parent="."]
+
+[node name="PlayerRig" parent="." instance=ExtResource("2_rig")]
+
+[node name="Status" type="Label" parent="."]
+layout_mode = 0
+theme_override_colors/font_color = Color(1, 0.86, 0.59, 1)
+theme_override_font_sizes/font_size = 26
+
+[node name="Details" type="Label" parent="."]
+layout_mode = 0
+theme_override_colors/font_color = Color(0.89, 0.85, 0.81, 1)
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 2
+
+[node name="Toolbar" type="HBoxContainer" parent="."]
+layout_mode = 0
+theme_override_constants/separation = 7
+alignment = 1

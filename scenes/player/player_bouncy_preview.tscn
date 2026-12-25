@@ -1,0 +1,92 @@
+[gd_scene format=3]
+
+; 需求编号：未提供【Q弹单图主角】
+; 功能：独立预览动作、移动和挥棒。
+; @author liusai
+
+[ext_resource type="Script" path="res://scripts/player/player_bouncy_preview.gd" id="1_preview"]
+[ext_resource type="PackedScene" path="res://scenes/player/player_bouncy.tscn" id="2_player"]
+
+[sub_resource type="Shader" id="Backdrop"]
+code = "shader_type canvas_item;
+void fragment() {
+	vec2 p = (UV - vec2(0.5, 0.48)) * vec2(1.35, 1.0);
+	float shade = smoothstep(0.0, 0.85, length(p));
+	COLOR = vec4(mix(vec3(0.275, 0.245, 0.225), vec3(0.125, 0.114, 0.11), shade), 1.0);
+}"
+
+[sub_resource type="ShaderMaterial" id="Stage"]
+shader = SubResource("Backdrop")
+
+[sub_resource type="SystemFont" id="Interface"]
+font_names = PackedStringArray("Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC")
+font_weight = 600
+
+[sub_resource type="Theme" id="Controls"]
+default_font = SubResource("Interface")
+default_font_size = 21
+
+[node name="PlayerBouncyPreview" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("Controls")
+script = ExtResource("1_preview")
+
+[node name="Background" type="ColorRect" parent="."]
+material = SubResource("Stage")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Line" type="Node2D" parent="."]
+
+[node name="Player" parent="." instance=ExtResource("2_player")]
+
+[node name="Header" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 48.0
+offset_top = 26.0
+offset_right = -48.0
+offset_bottom = 70.0
+grow_horizontal = 2
+theme_override_constants/separation = 24
+
+[node name="Status" type="Label" parent="Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.786, 0.43, 1)
+theme_override_font_sizes/font_size = 32
+text = "Idle"
+
+[node name="Details" type="Label" parent="Header"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.87, 0.82, 1)
+
+[node name="Help" type="Label" parent="Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.84, 0.79, 0.74, 1)
+text = "A/D 移动  ·  Space/J 攻击  ·  1~5 切动作"
+horizontal_alignment = 2
+
+[node name="Toolbar" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -88.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_constants/separation = 8
+alignment = 1
