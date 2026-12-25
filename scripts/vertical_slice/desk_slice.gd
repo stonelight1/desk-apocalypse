@@ -7,6 +7,7 @@ const DeskHud := preload("res://scripts/vertical_slice/desk_hud.gd")
 const EquipSystem := preload("res://scripts/vertical_slice/equip_system.gd")
 const SkillSystem := preload("res://scripts/vertical_slice/skill_system.gd")
 const BossSystem := preload("res://scripts/vertical_slice/boss_system.gd")
+const ArchiveSystem := preload("res://scripts/vertical_slice/archive_system.gd")
 const TALENTS := EquipSystem.TALENTS
 const PIPE_FLIGHT_TIME := 0.46
 
@@ -183,6 +184,7 @@ var spawn_timer := 0.45
 var coins := 0
 var pending_coins := 0
 var kills := 0
+var collected_archives: Array[String] = []
 var fresh_run := "--desk-fresh" in OS.get_cmdline_user_args()
 var watch_unlocked := false
 var map_unlocked := false
@@ -716,39 +718,60 @@ func _build_player() -> void:
 	_build_hp_bar()
 
 
-## 1. 画圆角暗底、受击残影和当前血量。
-## 2. 在血条旁显示手表和生命值。
+## 1. 画胶囊底、受击残影和当前血量。
+## 2. 在血条左端画爱心，上方标出生命值。
 func _build_hp_bar() -> void:
-	# 步骤1：外框留一像素，内层共用同一起点。
+	# 步骤1：双倍绘制后缩小，墨线宽 2.5 像素。
 	hp_holder.position = Vector2(7, -174)
 	hp_holder.modulate.a = 0.0
 	hp_holder.hide()
 	player_node.add_child(hp_holder)
-	var base := _hp_panel(HP_BAR_SIZE, DeskHud.BASE, 4)
+	var frame_size := Vector2(104, 18)
+	var base := _hp_panel(frame_size * 2.0, DeskHud.NOTE, 18)
+	base.scale = Vector2.ONE * 0.5
+	base.position = -frame_size * 0.5
 	var style := base.get_theme_stylebox("panel") as StyleBoxFlat
-	style.border_color = DeskHud.BRASS
-	style.set_border_width_all(1)
+	style.border_color = DeskHud.INK
+	style.set_border_width_all(5)
 	hp_holder.add_child(base)
-	player_hp_trail = _hp_panel(HP_FILL_SIZE, DeskHud.PAPER, 3)
-	hp_holder.add_child(player_hp_trail)
-	player_hp_bar = _hp_panel(HP_FILL_SIZE, Color("#e58161"), 3)
-	hp_holder.add_child(player_hp_bar)
+	# 保留原始宽度，扣血和残影只缩放显示。
+	var inset := Vector2(2.5, 2.5)
+	var fill_size := Vector2(HP_FILL_SIZE.x, frame_size.y - inset.y * 2)
+	player_hp_trail = _hp_panel(fill_size, Color("#ffba82"), 7)
+	player_hp_bar = _hp_panel(fill_size, Color("#e05b3e"), 7)
+	for layer: Panel in [player_hp_trail, player_hp_bar]:
+		layer.position = base.position + inset
+		layer.scale.x = (frame_size.x - inset.x * 2) / HP_FILL_SIZE.x
+		hp_holder.add_child(layer)
 
-	# 步骤2：表盘和掉落物共用同一个图案。
-	var watch := hud.make_watch()
-	watch.position = Vector2(-49, 0)
-	watch.scale = Vector2.ONE * 0.58
-	hp_holder.add_child(watch)
+	# 步骤2：爱心压住左端，数字不遮挡填色。
+	var heart := Node2D.new()
+	heart.position = Vector2(-56, 0)
+	heart.rotation = -0.10
+	heart.draw.connect(func():
+		var shape := PackedVector2Array([
+			Vector2(0, -6), Vector2(3, -9), Vector2(6, -10), Vector2(9, -9),
+			Vector2(11, -7), Vector2(12, -4), Vector2(11, 0), Vector2(8, 4),
+			Vector2(0, 11), Vector2(-7, 5), Vector2(-11, 0), Vector2(-12, -4),
+			Vector2(-11, -7), Vector2(-9, -9), Vector2(-6, -10), Vector2(-3, -9)
+		])
+		heart.draw_colored_polygon(shape, Color("#ef5140"))
+		shape.append(shape[0])
+		heart.draw_polyline(shape, DeskHud.INK, 3.0, true)
+		heart.draw_arc(Vector2(-6, -4), 2.5, PI, PI * 1.55, 8, Color("#ffd6b5"), 2.0, true)
+	)
+	hp_holder.add_child(heart)
 
 	player_hp_label = Label.new()
-	player_hp_label.position = Vector2(-44.0, -26.0)
-	player_hp_label.size = Vector2(88.0, 20.0)
+	player_hp_label.position = Vector2(-52, -33)
+	player_hp_label.size = Vector2(104, 23)
 	player_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	player_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	player_hp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	player_hp_label.add_theme_font_size_override("font_size", 14)
-	player_hp_label.add_theme_color_override("font_color", DeskHud.PAPER)
-	player_hp_label.add_theme_color_override("font_outline_color", DeskHud.BASE)
+	player_hp_label.add_theme_font_override("font", hud.NUM_FONT)
+	player_hp_label.add_theme_font_size_override("font_size", 18)
+	player_hp_label.add_theme_color_override("font_color", Color.WHITE)
+	player_hp_label.add_theme_color_override("font_outline_color", DeskHud.INK)
 	player_hp_label.add_theme_constant_override("outline_size", 4)
 	player_hp_label.text = "%d/%d" % [player_hp, stats.max_hp]
 	hp_holder.add_child(player_hp_label)
@@ -766,11 +789,14 @@ func _hp_panel(panel_size: Vector2, color: Color, radius: int) -> Panel:
 	return panel
 
 
+## 1. 建好界面，显示战斗状态和已找到的档案。
 func _build_hud() -> void:
+	# 步骤1：首次打开档案时就能看到存档内容。
 	add_child(hud)
 	hud.setup(CHAPTER_TITLES, CHAPTER_NEEDS, COIN_TEX, _toggle_pin, _toggle_borderless)
 	hud.set_player_screen_pos(player_node.get_global_transform_with_canvas().origin)
 	_sync_build_hud()
+	hud.set_archive_state(ArchiveSystem.get_view(collected_archives))
 
 
 ## 1. 更新血条、装备、天赋和技能有效冷却。
@@ -1268,6 +1294,7 @@ func _on_boss_impact(center: Vector2, radius: float, damage: int, slam: bool) ->
 ## 1. 显示命中火花和伤害，更新血条。
 ## 2. 倒下时移出选敌列表，按本章发奖励。
 ## 3. 店员累计击倒次数，盾卫推进章节。
+## 4. 收下对应档案，和击倒进度一起保存。
 func _damage_boss(amount: int, critical: bool, prefix: String) -> void:
 	# 步骤1：火花跟随当前 Boss 的动作。
 	var pos := boss.position
@@ -1299,6 +1326,8 @@ func _damage_boss(amount: int, critical: bool, prefix: String) -> void:
 		_refresh_hud()
 	else:
 		mini_boss_defeated_count += 1
+	# 步骤4：按刚击倒的 Boss 发放档案。
+	_collect_archive(ArchiveSystem.next_drop_for_boss(config.is_final, collected_archives))
 	_save_progress()
 
 
@@ -1470,6 +1499,7 @@ func _damage_player(amount: int) -> void:
 ## 1. 累计击杀和进度，满进度等待盾卫。
 ## 2. 结算金币，第 3 和第 6 杀掉落道具。
 ## 3. 尝试掉落装备并保存本次击杀。
+## 3.1. 保存前收下本次掉落的小票。
 func _on_zombie_killed(pos: Vector2) -> void:
 	# 步骤1：满进度只触发盾卫，不在这里换章。
 	kills += 1
@@ -1483,7 +1513,21 @@ func _on_zombie_killed(pos: Vector2) -> void:
 		hud.fly_pickup(world_root.to_global(pos), false, _unfold_map)
 	# 步骤3：一次击杀只抽一次装备。
 	_try_drop_equipment()
+	# 步骤3.1：小票和本次击杀一起写入存档。
+	_collect_archive(ArchiveSystem.next_drop_for_kill(kills, collected_archives))
 	_save_progress()
+
+
+## 1. 如果本次有新档案，就记下编号。
+## 2. 提示玩家并刷新档案收集槽。
+func _collect_archive(item: Dictionary) -> void:
+	# 步骤1：没有新掉落就保留原来的提示。
+	if item.is_empty():
+		return
+	collected_archives.append(item.id)
+	# 步骤2：弹窗已经打开时也立即显示。
+	hud.show_banner("发现档案 · " + item.title)
+	hud.set_archive_state(ArchiveSystem.get_view(collected_archives))
 
 
 ## 1. 第二杀仍未出装备就必掉，其余按三成抽。
@@ -1540,6 +1584,7 @@ func _apply_build_changes() -> void:
 ## 2. 检查章节和装备，完整后一起恢复。
 ## 2.1. 旧档缺少的 Boss 计数补零。
 ## 3. 恢复天赋，旧存档按未选择处理。
+## 4. 只恢复已知档案，旧档缺少时留空。
 func _restore_progress() -> void:
 	# 步骤1：从零验收不读正式存档。
 	if fresh_run or not FileAccess.file_exists(SAVE_PATH):
@@ -1591,16 +1636,25 @@ func _restore_progress() -> void:
 		talent_id = ""
 	else:
 		talent_id = saved_talent
+	# 步骤4：按档案表读取，忽略未知和重复编号。
+	var saved_archives: Variant = data.get("collected_archives", [])
+	collected_archives.clear()
+	if saved_archives is Array:
+		for item: Dictionary in ArchiveSystem.get_all():
+			if item.id in saved_archives:
+				collected_archives.append(item.id)
 	save_read_failed = false
 
 
 ## 1. 合并战斗进度和装备，计入飞行中的金币。
+## 1.1. 一起保存已收集的档案编号。
 ## 2. 写完临时文件再替换进度存档。
 func _save_progress() -> void:
 	# 步骤1：验收或读档失败时不覆盖原文件。
 	if fresh_run or save_read_failed:
 		return
 	var data := equip_system.serialize(equipped, bag)
+	# 步骤1.1：档案只存编号，故事从档案表读取。
 	data.merge({
 		"coins": coins + pending_coins, "kills": kills, "chapter_idx": chapter_idx,
 		"boss_defeated_count": boss_defeated_count, "boss_kill_offset": boss_kill_offset,
@@ -1608,6 +1662,7 @@ func _save_progress() -> void:
 		"last_chapter_cleared": last_chapter_cleared,
 		"chapter_progress": chapter_progress, "has_dropped_equip": has_dropped_equip,
 		"talent_id": talent_id,
+		"collected_archives": collected_archives,
 	})
 	# 步骤2：只替换进度文件，保留独立解锁存档。
 	var temp_path := SAVE_PATH + ".tmp"
