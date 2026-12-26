@@ -9,7 +9,7 @@ signal impact(center: Vector2, radius: float, damage: int, slam: bool)
 const FIRST_KILLS := 10
 const KILL_INTERVAL := 25
 const CH1_MINI := {
-	"name": "晚班便利店员", "is_final": false, "max_hp": 520, "speed": 92.0, "reach": 165.0,
+	"name": "晚班便利店员", "is_final": false, "max_hp": 520, "speed": 92.0, "reach": 136.0,
 	"frames_path": "res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/mini_clerk_frames.tres", "scale": 0.44, "foot_offset": 240.0,
 	"skill_anim": &"attack", "hit_offset": Vector2(55, -88), "shadow": Vector2(142.0, 22.0),
 	"coin_count": 3, "coin_total": 36, "min_quality": 1,
@@ -127,6 +127,10 @@ func advance(delta: float, player_pos: Vector2) -> void:
 		phase = Phase.POUNCE
 		_attack = definition.pounce
 		_pounce_cd = float(_attack.cooldown)
+		if _has_skill_anim:
+			_body.position = Vector2.ZERO
+			_body.rotation = 0.0
+			_body.play(definition.skill_anim)
 	else:
 		return
 	_left = float(_attack.windup)
@@ -139,10 +143,10 @@ func advance(delta: float, player_pos: Vector2) -> void:
 ## 1. 按剩余时间摆出蓄力动作。
 ## 2. 时间到就收起红圈并结算一次。
 func _wind_up() -> void:
-	# 步骤1：普攻或缺少技能动画时用程序动作。
+	# 步骤1：只有缺少专属攻击帧时才用程序摆动。
 	var progress := 1.0 - _left / float(_attack.windup)
 	var slam := phase == Phase.SLAM
-	if not (slam and _has_skill_anim):
+	if not _has_skill_anim:
 		var lift := sin(PI * minf(progress / 1.6, 0.5))
 		var strike := smoothstep(0.8, 1.0, progress)
 		var start := Vector2(-10, -62) if slam else Vector2(-18, 3)

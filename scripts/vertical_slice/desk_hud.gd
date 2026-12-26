@@ -11,7 +11,7 @@ const BASE := Color(Color("#221814"), 0.87)
 const MAP_POS := Vector2(18, 16)
 const MAP_SIZE := Vector2(220, 68)
 const PLAYER_ZONE := Rect2(-70, -165, 140, 170)
-const CORNER_ALPHA := 0.22
+const CORNER_ALPHA := 0.62
 const STRAP_SIZE := Vector2(102, 468)
 const BADGE_SIZE := Vector2(54, 54)
 const STICKER := Color("#ffe9a8")
@@ -40,8 +40,8 @@ const JOURNAL := Color("#f4e7cf")
 const NOTE := Color("#fbf3e4")
 const KRAFT := Color("#e8d4b4")
 const INK := Color("#482C20")
-const BODY_INK := Color("#634331")
-const SOFT_INK := Color("#96765F")
+const BODY_INK := Color("#5A3B2B")
+const SOFT_INK := Color("#7D5F49")
 const ACCENT := Color("#C66A2B")
 const TINT := Color("#fce2ad")
 const READY_INK := Color("#2d8a68")
@@ -96,6 +96,9 @@ var _kills := Label.new()
 var _windows := HBoxContainer.new()
 var _pin: Button
 var _border: Button
+var _mute: Button
+var _on_ui_click := Callable()
+var _on_toggle_mute := Callable()
 var _in_corner := false
 var _window_fade: Tween
 var _popup := Panel.new()
@@ -183,6 +186,7 @@ func setup(titles: Array, needs: Array, icon: Texture2D, pin: Callable, border: 
 	add_child(_windows)
 	_pin = _window_button("置顶", pin, 68)
 	_border = _window_button("无边框", border, 78)
+	_mute = _window_button("音效", _click_mute, 68)
 	_windows.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	get_window().mouse_exited.connect(_show_windows.bind(false))
 
@@ -790,6 +794,22 @@ func set_window_state(pinned: bool, borderless: bool) -> void:
 	_border.text = "带边框" if borderless else "无边框"
 
 
+## 1. 绑定按钮音效和左下角静音开关。
+func set_audio_callbacks(on_click: Callable, on_toggle_mute: Callable) -> void:
+	# 步骤1：由主场景统一管理声音播放。
+	_on_ui_click = on_click
+	_on_toggle_mute = on_toggle_mute
+
+
+func _click_mute() -> void:
+	if not _on_toggle_mute.is_valid():
+		return
+	var is_muted := bool(_on_toggle_mute.call())
+	_mute.text = "已静音" if is_muted else "音效"
+	if not is_muted and _on_ui_click.is_valid():
+		_on_ui_click.call()
+
+
 ## 1. 进出角落时中断旧动画。
 ## 2. 靠近亮起，离开恢复淡色。
 func _show_windows(inside: bool) -> void:
@@ -840,6 +860,8 @@ func _open_card(tab: String) -> void:
 	if _tab == tab:
 		_close_menu()
 		return
+	if _on_ui_click.is_valid():
+		_on_ui_click.call()
 	# 步骤2：按钮和弹窗共用同一个选中项。
 	_dragging = false
 	_tab = tab
@@ -857,6 +879,8 @@ func _open_card(tab: String) -> void:
 ## 1. 停止拖动和页面刷新，清除贴纸高亮。
 func _close_menu() -> void:
 	# 步骤1：关闭按钮和快捷键共用此处。
+	if not _tab.is_empty() and _on_ui_click.is_valid():
+		_on_ui_click.call()
 	_dragging = false
 	_tab = ""
 	_popup.hide()
@@ -1182,7 +1206,7 @@ func _render_archive() -> void:
 		_label(_page, Rect2(x, y + 26, 260, 25), stage[1], 15, BODY_INK)
 
 	# 步骤2：只给已发现的旧物绑定阅读动作。
-	var story := _label(_page, Rect2(0, 228, 588, 42), "", 15, BODY_INK, true)
+	var story := _label(_page, Rect2(0, 228, 588, 42), "", 16, INK, true)
 	var group := ButtonGroup.new()
 	var found := 0
 	for i in _archives.size():
@@ -1190,7 +1214,9 @@ func _render_archive() -> void:
 		var rect := Rect2(2 + i * 198, 182, 188, 44)
 		if not item.collected:
 			var empty := _label(_page, rect, "未发现", 15, SOFT_INK, true)
-			empty.add_theme_stylebox_override("normal", _style(Color(KRAFT, 0.42)))
+			var empty_box := _style(Color(KRAFT, 0.56), 0, 0, 10)
+			empty_box.border_color = Color(SOFT_INK, 0.55)
+			empty.add_theme_stylebox_override("normal", empty_box)
 			continue
 		found += 1
 		var card := _note_button(rect, _read_archive.bind(item, story))

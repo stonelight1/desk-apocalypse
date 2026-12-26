@@ -1,0 +1,52 @@
+Audio SFX Credits (CC0 1.0 Universal - Public Domain, commercial use OK)
+Source: Kenney.nl (Impact Sounds & RPG Audio)
+
+hit_01..03.ogg  <- impactWood_medium_000..002.ogg (Impact Sounds)
+heavy_swing.ogg <- impactWood_heavy_001.ogg (Impact Sounds)
+pipe_toss.ogg   <- impactTin_medium_001.ogg (Impact Sounds)
+boss_slam.ogg   <- impactSoft_heavy_001.ogg (Impact Sounds)
+boss_spawn.ogg  <- impactBell_heavy_001.ogg (Impact Sounds)
+bandage.ogg     <- cloth_1.ogg (RPG Audio)
+coin.ogg        <- impactGlass_light_001.ogg (Impact Sounds)
+loot.ogg        <- metal_latch.ogg (RPG Audio)
+ui_click.ogg    <- impactWood_light_001.ogg (Impact Sounds)
+
+Optional vocal slots (drop-in ready, silent when absent):
+player_voice_01..03.ogg  <- cute kid exertion ("hey!" / "ha!")
+zombie_voice_01..03.ogg  <- soft cute zombie grunt / hit yelp
+
+Chapter 1 voice clips - CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+Ogg Vorbis, 44100 Hz. Original pitch retained.
+
+Cici Fyre - Free Catgirl Fighting Voice Pack
+https://cicifyre.itch.io/free-catgirl-fighting-voice-pack
+Trimmed silence and balanced levels.
+player_voice_01.ogg <- https://raw.githubusercontent.com/rowink/CC0-Sounds-Web/main/public/sounds/Catgirl%20Fighting%20SFX/swing/001_swing.wav
+player_voice_02.ogg <- https://raw.githubusercontent.com/rowink/CC0-Sounds-Web/main/public/sounds/Catgirl%20Fighting%20SFX/swing/004_swing.wav
+player_voice_03.ogg <- https://raw.githubusercontent.com/rowink/CC0-Sounds-Web/main/public/sounds/Catgirl%20Fighting%20SFX/swing/007_swing.wav
+
+artisticdude - Zombies Sound Pack
+https://opengameart.org/content/zombies-sound-pack
+Reduced levels. CC0 mirror index: https://github.com/Mcamento8/open-game-sfx-index/blob/main/previews/oga-zombies.md
+zombie_voice_01.ogg <- https://raw.githubusercontent.com/Mcamento8/open-game-sfx-index/main/audio/oga-zombies/zombies/zombie-24.wav
+zombie_voice_02.ogg <- https://raw.githubusercontent.com/Mcamento8/open-game-sfx-index/main/audio/oga-zombies/zombies/zombie-3.wav
+zombie_voice_03.ogg <- https://raw.githubusercontent.com/Mcamento8/open-game-sfx-index/main/audio/oga-zombies/zombies/zombie-14.wav
+
+[桌边末日 · 当前角色与小猫音效]
+以下记录取代上文同名文件的旧来源。均取自 Freesound 公开 HQ MP3 预览。
+许可均为 CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+截取原录音，调整音调与速度、滤波、淡入淡出、降低峰值，转成单声道 Ogg Vorbis。
+文件 | 时长 | 原声起点 | 播放倍率 | 作者及原页
+player_voice_01.ogg | 0.34s | 0.46s | 1.26x | claymorexx https://freesound.org/people/claymorexx/sounds/472164/
+player_voice_02.ogg | 0.30s | 0s | 1.19x | DeltaCode https://freesound.org/people/DeltaCode/sounds/680303/
+player_voice_03.ogg | 0.30s | 0.085s | 1.19x | cartchaos https://freesound.org/people/cartchaos/sounds/678839/
+zombie_voice_01.ogg | 0.45s | 7.76s | 0.76x | FunWithSound https://freesound.org/people/FunWithSound/sounds/416704/
+zombie_voice_02.ogg | 0.56s | 10.85s | 0.76x | FunWithSound https://freesound.org/people/FunWithSound/sounds/416704/
+zombie_voice_03.ogg | 0.41s | 6.91s | 0.72x | FunWithSound https://freesound.org/people/FunWithSound/sounds/416704/
+cat_meow_01.ogg | 0.56s | 12.36s | 0.94x | Luke100000 https://freesound.org/people/Luke100000/sounds/476918/
+cat_meow_02.ogg | 0.57s | 16s | 0.90x | Luke100000 https://freesound.org/people/Luke100000/sounds/476918/
+
+[桌边末日 · 家人实录角色语音（取代上文 player_voice / zombie_voice）]
+player_voice_01..02.ogg <- 用户家人实录（2026年12月26日 14点57分(2).m4a，“嘿/哈”，轻微升调至约 12 岁中性少女感）
+zombie_voice_01..03.ogg <- 用户家人实录（2026年12月26日 14点57分.m4a，“啊呜”，升调柔化至 Q 版软萌小丧尸）

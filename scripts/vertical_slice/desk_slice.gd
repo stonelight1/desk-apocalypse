@@ -8,6 +8,7 @@ const EquipSystem := preload("res://scripts/vertical_slice/equip_system.gd")
 const SkillSystem := preload("res://scripts/vertical_slice/skill_system.gd")
 const BossSystem := preload("res://scripts/vertical_slice/boss_system.gd")
 const ArchiveSystem := preload("res://scripts/vertical_slice/archive_system.gd")
+const SoundBank := preload("res://scripts/vertical_slice/sound_bank.gd")
 const TALENTS := EquipSystem.TALENTS
 const PIPE_FLIGHT_TIME := 0.46
 
@@ -20,8 +21,8 @@ const ROAD_SPEED := 26.0
 const PROP_SPEED := 44.0
 # 原图墙顶和网绳的落脚点，立柱两侧留出起跳距离。
 const CAT_PATH: Array[Vector2] = [
-	Vector2(0, 387), Vector2(80, 387), Vector2(118, 357), Vector2(160, 345),
-	Vector2(195, 365), Vector2(216, 361), Vector2(230, 365), Vector2(262, 323),
+	Vector2(0, 387), Vector2(80, 387), Vector2(118, 382), Vector2(160, 379),
+	Vector2(195, 378), Vector2(216, 378), Vector2(230, 375), Vector2(262, 323),
 	Vector2(282, 323), Vector2(310, 354), Vector2(390, 364), Vector2(455, 364),
 	Vector2(566, 353), Vector2(594, 322), Vector2(620, 322), Vector2(664, 395),
 	Vector2(740, 402), Vector2(772, 376), Vector2(793, 376), Vector2(826, 419),
@@ -30,8 +31,8 @@ const CAT_PATH: Array[Vector2] = [
 	Vector2(1162, 430), Vector2(1190, 411), Vector2(1225, 372), Vector2(1248, 372),
 	Vector2(1278, 401), Vector2(1320, 401), Vector2(1370, 395), Vector2(1406, 386),
 	Vector2(1430, 353), Vector2(1452, 353), Vector2(1482, 402), Vector2(1550, 398),
-	Vector2(1630, 386), Vector2(1680, 363), Vector2(1708, 354), Vector2(1728, 328),
-	Vector2(1742, 330), Vector2(1762, 353), Vector2(1784, 351), Vector2(1810, 387),
+	Vector2(1630, 386), Vector2(1680, 382), Vector2(1708, 382), Vector2(1728, 384),
+	Vector2(1742, 384), Vector2(1762, 385), Vector2(1784, 386), Vector2(1810, 387),
 	Vector2(1914, 387),
 ]
 const PROP_MARGIN := 120.0
@@ -51,7 +52,7 @@ const ROADSIDE_DIR := "res://UI/Assets/Environment/Props/Roadside/"
 const ROADSIDE_TINT := Color(0.72, 0.58, 0.54, 0.92)
 const ROADSIDE_MARGIN := 220.0
 const FIRST_CAT_TIME := 1.5
-const CAT_SCALE := 0.20
+const CAT_SCALE := 0.30
 const CAT_MARGIN := 52.0
 enum CatState { PROWL, TROT, DASH, PAUSE }
 const SHAKE_MARGIN := 12.0
@@ -62,7 +63,7 @@ const CHAPTER_TITLES := [
 const PLAYER_PATROL_LEFT := 780.0
 const PLAYER_PATROL_RIGHT := 950.0
 const PLAYER_SPEED := 72.0
-const PLAYER_ATTACK_RANGE := 165.0
+const PLAYER_ATTACK_RANGE := 142.0
 const PLAYER_ATTACK_COOLDOWN := 0.25
 
 const ZOMBIE_FRAMES := [
@@ -193,6 +194,7 @@ var chapter_idx := 0
 var chapter_progress := 0
 
 var hud := DeskHud.new()
+var sound_bank := SoundBank.new()
 var is_pinned := false
 var is_borderless := false
 var dragging_window := false
@@ -209,6 +211,7 @@ var hitstop_timer := 0.0
 ## 2. 从前到后放出三款丧尸。
 func _ready() -> void:
 	# 步骤1：加载主角并搭好场景。
+	add_child(sound_bank)
 	_restore_progress()
 	stats = EquipSystem.calc_stats_with_talent(equipped, talent_id)
 	player_hp = stats.max_hp
@@ -235,10 +238,10 @@ func _ready() -> void:
 		_spawn_due_boss()
 	if boss != null:
 		return
-	# 步骤2：安全帽领队，头巾和纸箱跟上。
-	_spawn_zombie(490.0)
-	_spawn_zombie(340.0)
-	_spawn_zombie(190.0)
+	# 步骤2：开局三只丧尸从屏幕左侧外依次走入画面，不凭空闪现。
+	_spawn_zombie(-110.0)
+	_spawn_zombie(-250.0)
+	_spawn_zombie(-390.0)
 
 
 ## 1. 让静止的天空居中，上下各多铺一段。
@@ -669,6 +672,8 @@ func _pick_cat_state(just_spawned: bool) -> void:
 			cat_peek_left = event_rng.randf_range(0.5, 1.0)
 			wall_cat.pause()
 			wall_cat.frame = 0
+			if event_rng.randf() < 0.35:
+				sound_bank.play("cat_meow", -6.0, 0.05)
 		CatState.PROWL:
 			cat_speed = event_rng.randf_range(65.0, 95.0)
 			cat_state_left = event_rng.randf_range(1.1, 2.2)
@@ -794,6 +799,7 @@ func _build_hud() -> void:
 	# 步骤1：首次打开档案时就能看到存档内容。
 	add_child(hud)
 	hud.setup(CHAPTER_TITLES, CHAPTER_NEEDS, COIN_TEX, _toggle_pin, _toggle_borderless)
+	hud.set_audio_callbacks(sound_bank.play.bind("ui_click", -8.0, 0.04), _toggle_mute)
 	hud.set_player_screen_pos(player_node.get_global_transform_with_canvas().origin)
 	_sync_build_hud()
 	hud.set_archive_state(ArchiveSystem.get_view(collected_archives))
@@ -809,15 +815,21 @@ func _sync_build_hud() -> void:
 
 
 func _toggle_pin() -> void:
+	sound_bank.play("ui_click", -4.0, 0.02)
 	is_pinned = not is_pinned
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP, is_pinned)
 	hud.set_window_state(is_pinned, is_borderless)
 
 
 func _toggle_borderless() -> void:
+	sound_bank.play("ui_click", -4.0, 0.02)
 	is_borderless = not is_borderless
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, is_borderless)
 	hud.set_window_state(is_pinned, is_borderless)
+
+
+func _toggle_mute() -> bool:
+	return sound_bank.toggle_mute()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -864,7 +876,10 @@ func _process(delta: float) -> void:
 		spawn_timer -= delta
 		# 按同屏不重复的要求，倒地淡出后才腾出名额。
 		if spawn_timer <= 0.0 and zombies.size() < MAX_ZOMBIES:
-			_spawn_zombie(-45.0)
+			var entry_x := -110.0
+			for item in zombies:
+				entry_x = minf(entry_x, (item["node"] as Node2D).position.x - 135.0)
+			_spawn_zombie(entry_x)
 			spawn_timer = ZOMBIE_SPAWN_INTERVAL
 
 	_update_player(delta)
@@ -957,8 +972,8 @@ func _update_player(delta: float) -> void:
 				_fire_toss_pipe(pending_skill)
 		return
 	if player_attacking:
-		# 第 3 帧（索引 2）挥击扫过时结算伤害并出特效。
-		if not player_hit_done and player_sprite.frame >= 2:
+		# 第 4 帧（索引 3，attack_04）棍尖完全伸出碰到丧尸时结算伤害并出特效。
+		if not player_hit_done and player_sprite.frame >= 3:
 			player_hit_done = true
 			_resolve_player_attack()
 		return
@@ -969,13 +984,15 @@ func _update_player(delta: float) -> void:
 		var dist := absf((target["node"] as Node2D).position.x - player_node.position.x)
 		var face_right := (target["node"] as Node2D).position.x > player_node.position.x
 		player_sprite.flip_h = face_right
-		var reach := PLAYER_ATTACK_RANGE + (38.0 if _is_shield_target(target) else 0.0)
+		var reach := PLAYER_ATTACK_RANGE + (61.0 if _is_shield_target(target) else 0.0)
 		if dist <= reach:
 			if player_cd <= 0.0:
 				player_attacking = true
 				player_hit_done = false
 				player_sprite.speed_scale = stats.atk_speed
 				player_sprite.play(&"attack")
+				if combat_rng.randf() < 0.45:
+					sound_bank.play("player_voice", -4.0, 0.04)
 			else:
 				if player_sprite.animation != &"idle":
 					player_sprite.play(&"idle")
@@ -1033,7 +1050,7 @@ func _resolve_player_attack() -> void:
 			continue
 		var znode: Node2D = z["node"]
 		var dist := absf(znode.position.x - player_node.position.x)
-		var hit_reach := PLAYER_ATTACK_RANGE + (62.0 if _is_shield_target(z) else 24.0)
+		var hit_reach := PLAYER_ATTACK_RANGE + (85.0 if _is_shield_target(z) else 8.0)
 		if dist <= hit_reach:
 			hit_any = true
 			var critical := combat_rng.randi_range(1, 100) <= int(stats.crit)
@@ -1142,6 +1159,8 @@ func _fire_heavy_swing(skill: Dictionary) -> void:
 		return
 
 	# 步骤2：只保留纯粹的打击火花、顿帧和轻微震屏。
+	sound_bank.play("heavy_swing", -2.0, 0.03)
+	sound_bank.play("player_voice", -3.0, 0.04)
 	hitstop_timer = 0.04
 	_shake_on_hit(4.2)
 
@@ -1162,6 +1181,7 @@ func _bandage(skill: Dictionary) -> void:
 	var recovered := mini(max_hp - player_hp, roundi(max_hp * int(skill.heal) / 100.0))
 	player_hp += recovered
 	# 步骤2：浅绿数字从血条上方飘起。
+	sound_bank.play("bandage", -5.0, 0.03)
 	_refresh_hud()
 	_spawn_float_text(player_node.position + Vector2(0, -210), "+%d" % recovered, Color("#baf3bc"), 20)
 
@@ -1214,7 +1234,8 @@ func _update_pipe(delta: float) -> void:
 	pipe.position.y -= sin(PI * progress) * 58.0
 	pipe.rotation = -TAU * 3.0 * progress
 	if progress >= 1.0:
-		_damage_zombie(target, int(pipe_flight.damage))
+		sound_bank.play("pipe_toss", -4.0, 0.06)
+		_damage_zombie(target, int(pipe_flight.damage), false, "", false)
 		pipe.queue_free()
 		pipe_flight.clear()
 
@@ -1258,7 +1279,7 @@ func _spawn_boss(config: Dictionary) -> void:
 	# 步骤1：不占用普通丧尸的三个位置。
 	boss = BossSystem.new()
 	boss.name = "StreetBarricadeBoss" if config.is_final else "NightClerkBoss"
-	boss.position = Vector2(490.0, GROUND_Y)
+	boss.position = Vector2(-140.0, GROUND_Y)
 	boss.z_index = 9
 	world_root.add_child(boss)
 	var shadow: Vector2 = config.shadow
@@ -1266,6 +1287,7 @@ func _spawn_boss(config: Dictionary) -> void:
 	boss.setup(config, ZOMBIE_FRAMES[0])
 	# 步骤2：只有前摇结束时才会收到通知。
 	boss.impact.connect(_on_boss_impact)
+	sound_bank.play("boss_spawn", -4.0, 0.02)
 	hud.show_boss_bar(String(config.name), int(boss.target.hp), int(config.max_hp))
 	print("第%d章出场：%s，累计击杀%d" % [chapter_idx + 1, config.name, kills])
 
@@ -1281,10 +1303,13 @@ func _refresh_boss_bar() -> void:
 func _on_boss_impact(center: Vector2, radius: float, damage: int, slam: bool) -> void:
 	# 步骤1：最大振幅不超过背景预留的边缘。
 	if slam:
+		sound_bank.play("boss_slam", -2.0, 0.04)
 		shake_timer = 0.28
 		shake_power = SHAKE_MARGIN * 0.5
 		_spawn_hit_spark(center + Vector2(-54, -12))
 		_spawn_hit_spark(center + Vector2(54, -12))
+	else:
+		sound_bank.play("hit", -5.0, 0.08)
 	# 步骤2：仍按主角当前防御减伤。
 	if absf(player_node.position.x - center.x) <= radius:
 		_spawn_hit_spark(player_node.position + Vector2(-22, -58))
@@ -1344,6 +1369,7 @@ func _drop_boss_equipment(pos: Vector2, min_quality: int) -> void:
 		_spawn_float_text(notice_pos, "背包已满，装备未收下", DeskHud.GOLD, 20, 1.8)
 		return
 	has_dropped_equip = true
+	sound_bank.play("loot", -4.0, 0.02)
 	hud.set_equipment_state(equipped, bag, stats, _equip_item)
 	var message := "[%s] %s" % [EquipSystem.QUALITIES[item.quality], item.name]
 	_spawn_float_text(notice_pos, message, EquipSystem.COLORS[item.quality], 20, 1.8)
@@ -1430,8 +1456,10 @@ func _update_zombies(delta: float) -> void:
 ## 1.1. Boss 受伤不后退，倒下时单独发奖励。
 ## 2. 打断前扑，闪白并后退。
 ## 3. 死亡时发奖励并翻倒淡出，否则压缩回弹。
-func _damage_zombie(z: Dictionary, amount: int, critical := false, prefix := "") -> void:
+func _damage_zombie(z: Dictionary, amount: int, critical := false, prefix := "", play_hit := true) -> void:
 	# 步骤1：扣血并显示伤害。
+	if play_hit and prefix.is_empty():
+		sound_bank.play("hit", -4.0 if not critical else -1.5, 0.04)
 	var node: Node2D = z["node"]
 	# 步骤1.1：普攻、重挥和飞来的铁管共用此处。
 	if node is BossSystem:
@@ -1525,6 +1553,7 @@ func _collect_archive(item: Dictionary) -> void:
 	if item.is_empty():
 		return
 	collected_archives.append(item.id)
+	sound_bank.play("loot", -3.0, 0.02)
 	# 步骤2：弹窗已经打开时也立即显示。
 	hud.show_banner("发现档案 · " + item.title)
 	hud.set_archive_state(ArchiveSystem.get_view(collected_archives))
@@ -1543,6 +1572,7 @@ func _try_drop_equipment() -> void:
 	var item := equip_system.roll_drop(chapter_idx, combat_rng)
 	if EquipSystem.add_to_bag(bag, item):
 		has_dropped_equip = true
+		sound_bank.play("loot", -5.0, 0.03)
 		hud.set_equipment_state(equipped, bag, stats, _equip_item)
 		hud.show_banner("获得 · [%s] %s" % [EquipSystem.QUALITIES[item.quality], item.name])
 
@@ -1553,6 +1583,7 @@ func _equip_item(item_id: int) -> void:
 	# 步骤1：换装不额外回血，血量不超过上限。
 	if not EquipSystem.equip_item(equipped, bag, item_id):
 		return
+	sound_bank.play("ui_click", -7.0, 0.04)
 	# 步骤2：按当前天赋同步换装结果。
 	_apply_build_changes()
 
@@ -1562,6 +1593,7 @@ func _equip_item(item_id: int) -> void:
 func _select_talent(id: String) -> void:
 	# 步骤1：一次只保留一个方向。
 	talent_id = id
+	sound_bank.play("ui_click", -7.0, 0.04)
 	print("切换天赋：%s" % talent_id)
 	# 步骤2：沿用换装时的血量和攻速处理。
 	_apply_build_changes()
@@ -1781,6 +1813,7 @@ func _animate_coin(pos: Vector2, spread: float, amount: int) -> void:
 	tw.tween_callback(func():
 		pending_coins -= amount
 		coins += amount
+		sound_bank.play("coin", -5.0, 0.03)
 		_refresh_hud()
 		coin.queue_free()
 	)
