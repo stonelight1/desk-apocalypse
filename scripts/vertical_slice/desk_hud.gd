@@ -53,11 +53,13 @@ const ICON_DIR := "res://UI/Assets/UI/Icons/"
 const ICON_FILES := {
 	"带钉棒球棍": "weapon_bat.png", "锈铁管": "weapon_pipe.png",
 	"消防斧": "weapon_axe.png", "旧菜刀": "weapon_cleaver.png", "拆箱撬棍": "weapon_crowbar.png",
+	"破盾重管棒": "weapon_shield_breaker.png",
 	"军绿外套": "armor_jacket.png", "帆布背心": "armor_vest.png",
 	"破旧风衣": "armor_coat.png", "补丁夹克": "armor_patch.png",
 	"裂屏指南针": "acc_compass.png", "铜口哨": "acc_whistle.png",
 	"旧徽章": "acc_badge.png", "褪色腕带": "acc_wristband.png",
 	"回旋重挥": "skill_heavy_swing.png", "救急包扎": "skill_bandage.png", "铁管飞掷": "skill_toss_pipe.png",
+	"废料零件": "parts_icon.png", "图纸": "blueprint_icon.png",
 }
 const BAG_SIDE := 79
 const BAG_X := 312
@@ -91,7 +93,8 @@ var _player_pos: Vector2
 var _menu := TextureRect.new()
 var _badges: Array[Button] = []
 var _tag := PanelContainer.new()
-var _coins := Label.new()
+var _bandages := Label.new()
+var _parts := Label.new()
 var _kills := Label.new()
 var _windows := HBoxContainer.new()
 var _pin: Button
@@ -115,6 +118,13 @@ var _equipped: Dictionary
 var _bag: Array
 var _stats: Dictionary
 var _on_equip: Callable
+var _on_salvage := Callable()
+var _on_craft := Callable()
+var _player_level := 1
+var _player_exp := 0
+var _player_exp_need := 35
+var _parts_count := 0
+var _blueprints: Array = []
 var _selected_slot := 0
 var _bag_cells: Array[Button] = []
 var _comparison: Panel
@@ -430,7 +440,7 @@ func _build_menu(icon: Texture2D) -> void:
 			caption.add_theme_constant_override("outline_size", 0 if selected else 4)
 		)
 
-	# 步骤2：统计牌只显示金币和击杀。
+	# 步骤2：统计牌显示随身绷带、废料零件和击杀数。
 	var leather := _style(Color("#572e21"), 15, 6, 14)
 	leather.set_border_width_all(2)
 	leather.shadow_color = Color("#30130ca0")
@@ -442,21 +452,29 @@ func _build_menu(icon: Texture2D) -> void:
 	add_child(_tag)
 	var row := _row(_tag)
 	row.add_theme_constant_override("separation", 6)
-	var coin := TextureRect.new()
-	coin.texture = icon
-	coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	coin.custom_minimum_size = Vector2(25, 24)
-	row.add_child(coin)
-	row.add_child(_coins)
+	var bandage_icon := TextureRect.new()
+	bandage_icon.texture = _icon_tex("skill_bandage.png") if _icon_tex("skill_bandage.png") != null else icon
+	bandage_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bandage_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	bandage_icon.custom_minimum_size = Vector2(24, 24)
+	row.add_child(bandage_icon)
+	row.add_child(_bandages)
+	var parts_icon := TextureRect.new()
+	parts_icon.texture = _icon_tex("parts_icon.png") if _icon_tex("parts_icon.png") != null else icon
+	parts_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	parts_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	parts_icon.custom_minimum_size = Vector2(24, 24)
+	row.add_child(parts_icon)
+	row.add_child(_parts)
 	var skull := Control.new()
 	skull.custom_minimum_size = Vector2(32, 24)
 	skull.draw.connect(_draw_skull.bind(skull))
 	row.add_child(skull)
 	row.add_child(_kills)
-	for number: Label in [_coins, _kills]:
-		_format(number, 19, NOTE, TextRole.NUMBER)
+	for number: Label in [_bandages, _parts, _kills]:
+		_format(number, 18, NOTE, TextRole.NUMBER)
 		number.custom_minimum_size.x = 34
+	_bandages.custom_minimum_size.x = 42
 	_tag.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
 	_tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
@@ -692,11 +710,13 @@ func set_player_screen_pos(pos: Vector2) -> void:
 	_player_pos = pos
 
 
-func set_coins(value: int) -> void:
-	_coins.text = str(value)
+func set_supplies(bandages: int, max_bandages: int, parts: int) -> void:
+	_bandages.text = "%d/%d" % [bandages, max_bandages]
+	_parts.text = str(parts)
+	_parts_count = parts
 
 
-## 1. 记住当前穿戴、背包、属性和换装动作。
+## 1. 记住当前穿戴、背包、属性、等级和制作回调。
 ## 2. 如果正在看装备，就原地刷新。
 func set_equipment_state(equipped: Dictionary, bag: Array, stats: Dictionary, on_equip_cb: Callable) -> void:
 	# 步骤1：属性和战斗共用同一份计算结果。
@@ -705,6 +725,20 @@ func set_equipment_state(equipped: Dictionary, bag: Array, stats: Dictionary, on
 	_stats = stats
 	_on_equip = on_equip_cb
 	# 步骤2：保留选中格和弹窗位置。
+	if _tab == "装备":
+		_render()
+
+
+## 1. 更新主角等级、经验、已解锁图纸以及拆解/制作回调。
+func set_progression_state(level: int, exp_now: int, exp_need: int, blueprints: Array,
+		on_salvage_cb: Callable, on_craft_cb: Callable) -> void:
+	# 步骤1：与背包共用刷新节奏。
+	_player_level = level
+	_player_exp = exp_now
+	_player_exp_need = exp_need
+	_blueprints = blueprints
+	_on_salvage = on_salvage_cb
+	_on_craft = on_craft_cb
 	if _tab == "装备":
 		_render()
 
@@ -760,11 +794,11 @@ func _update_skill_times() -> void:
 		fill.bg_color = READY_FILL if is_ready else COOLDOWN_FILL
 
 
-## 1. 同步统计牌、地图标题和章节页。
+## 1. 同步物资统计牌、地图标题和章节页。
 ## 2. 随进度沿街道移动金色光点。
-func update_stats(coins: int, kills: int, chapter: int, progress: int) -> void:
+func update_stats(bandages: int, max_bandages: int, parts: int, kills: int, chapter: int, progress: int) -> void:
 	# 步骤1：只在换章时刷新标题。
-	set_coins(coins)
+	set_supplies(bandages, max_bandages, parts)
 	var need: int = _needs[chapter]
 	_kills.text = str(kills)
 	_chapter_progress = progress
@@ -930,7 +964,9 @@ func _render_equipment() -> void:
 	for slot: String in EquipSystem.SLOTS:
 		_worn_card(y, slot, _equipped[slot])
 		y += 69
-	_label(_page, Rect2(0, 239, 270, 22), "实时属性", 16, INK, false, TextRole.TITLE)
+	_label(_page, Rect2(0, 239, 80, 22), "实时属性", 16, INK, false, TextRole.TITLE)
+	var lv_text := "Lv.%d  经验 %d/%d" % [_player_level, _player_exp, _player_exp_need]
+	_label(_page, Rect2(84, 239, 186, 22), lv_text, 14, ACCENT, true, TextRole.NUMBER)
 	var values := [
 		["生命", "%d" % _stats.max_hp], ["攻击", "%d" % _stats.atk], ["防御", "%d" % _stats.def],
 		["暴击", "%d%%" % _stats.crit], ["暴伤", "%d%%" % _stats.crit_dmg], ["攻速", "%.2fx" % _stats.atk_speed],
@@ -949,9 +985,13 @@ func _render_equipment() -> void:
 	var stride := BAG_SIDE + 8
 	for i in EquipSystem.BAG_LIMIT:
 		_bag_cell(i, Vector2(BAG_X + (i % 4) * stride, 32 + floori(i / 4.0) * stride))
-	_comparison = _plate(_page, Rect2(BAG_X, 208, BAG_WIDTH, 150))
+	var has_bp := not _blueprints.is_empty()
+	var comp_h := 108 if has_bp else 150
+	_comparison = _plate(_page, Rect2(BAG_X, 206, BAG_WIDTH, comp_h))
 	if not _bag.is_empty():
 		_comparison.draw.connect(_draw_divider.bind(_comparison))
+	if has_bp:
+		_render_blueprint_bar(String(_blueprints[0]))
 	_select_slot(_selected_slot if _selected_slot < _bag.size() else 0)
 
 
@@ -1039,27 +1079,54 @@ func _select_slot(index: int) -> void:
 		cell.queue_redraw()
 	_clear_children(_comparison)
 	if _bag.is_empty():
-		_label(_comparison, Rect2(Vector2.ZERO, _comparison.size), "背包空空\n击败丧尸有机会获得装备", 15, SOFT_INK, true)
+		_label(_comparison, Rect2(Vector2.ZERO, _comparison.size), "背包空空\n翻开路边纸箱可搜刮装备与零件", 15, SOFT_INK, true)
 		return
 
-	# 步骤2：换装成功后由主场景回传最新状态。
+	# 步骤2：换装或拆解成功后由主场景回传最新状态。
 	var item: Dictionary = _bag[index]
 	var current: Dictionary = _equipped[item.slot]
-	_item_icon(_comparison, Vector2(12, 6), item, 44)
-	_label(_comparison, Rect2(66, 6, 164, 22), item.name, 17, BODY_INK)
+	_item_icon(_comparison, Vector2(10, 6), item, 42)
+	_label(_comparison, Rect2(60, 5, 118, 22), item.name, 16, BODY_INK)
 	var title: String = "%s · %s" % [EquipSystem.SLOTS[item.slot], EquipSystem.QUALITIES[item.quality]]
-	_label(_comparison, Rect2(66, 28, 164, 20), title, 14, SOFT_INK)
-	_paper_button(_comparison, Rect2(242, 10, 86, 36), "换上", _on_equip.bind(item.id), Color("#f49a5d"))
-	_label(_comparison, Rect2(14, 50, BAG_WIDTH - 28, 36), _item_summary(item), 14, BODY_INK)
+	_label(_comparison, Rect2(60, 26, 118, 19), title, 13, SOFT_INK)
+	if _on_salvage.is_valid():
+		var salvage_gain := EquipSystem.salvage_value(item)
+		var salvage_btn := _paper_button(_comparison, Rect2(180, 8, 74, 34), "拆 +%d" % salvage_gain, _on_salvage.bind(item.id), KRAFT)
+		salvage_btn.add_theme_font_size_override("font_size", 14)
+	_paper_button(_comparison, Rect2(260, 8, 68, 34), "换上", _on_equip.bind(item.id), Color("#f49a5d"))
+	_label(_comparison, Rect2(12, 49, BAG_WIDTH - 24, 24), _item_summary(item), 13, BODY_INK)
 	var worn := "当前 · 空槽"
 	if not current.is_empty():
 		worn = "当前 · %s  %s" % [EquipSystem.QUALITIES[current.quality], current.name]
-		_label(_comparison, Rect2(14, 108, BAG_WIDTH - 28, 36), _item_summary(current), 14, SOFT_INK)
-	_label(_comparison, Rect2(14, 88, BAG_WIDTH - 28, 20), worn, 15, SOFT_INK)
+	_label(_comparison, Rect2(12, 76, BAG_WIDTH - 24, 24), worn, 13, SOFT_INK)
+
+
+## 1. 展示当前已解锁的剧情图纸、所需零件和一键制作按钮。
+func _render_blueprint_bar(bp_id: String) -> void:
+	# 步骤1：已持有破盾武器时显示绿色完成标记。
+	if not EquipSystem.BLUEPRINTS.has(bp_id):
+		return
+	var bp: Dictionary = EquipSystem.BLUEPRINTS[bp_id]
+	var bar := _plate(_page, Rect2(BAG_X, 318, BAG_WIDTH, 42), TINT.lerp(NOTE, 0.55), INK, 12)
+	_add_icon(bar, Vector2(8, 5), "图纸", 32)
+	var cost := int(bp.cost_parts)
+	var owned := EquipSystem.owns_blueprint_item(bp_id, _equipped, _bag)
+	var info := "%s · %d零件" % [bp.name, cost]
+	_label(bar, Rect2(44, 0, 198, 42), info, 15, INK, false, TextRole.TITLE)
+	if owned:
+		var done := _label(bar, Rect2(246, 7, 82, 28), "已持有 ✓", 14, READY_INK, true, TextRole.TITLE)
+		done.add_theme_stylebox_override("normal", _style(Color(READY_FILL, 0.25), 0, 0, 10))
+	else:
+		var can_craft := _parts_count >= cost
+		var btn := _paper_button(bar, Rect2(246, 5, 82, 32), "制作" if can_craft else "缺零件",
+			_on_craft.bind(bp_id) if _on_craft.is_valid() else func(): pass,
+			Color("#f49a5d") if can_craft else KRAFT)
+		btn.disabled = not can_craft
+		btn.add_theme_font_size_override("font_size", 14)
 
 
 func _draw_divider(panel: Panel) -> void:
-	panel.draw_dashed_line(Vector2(12, 87), Vector2(panel.size.x - 12, 87), Color(SOFT_INK, 0.55), 1.5, 5.0)
+	panel.draw_dashed_line(Vector2(12, 74), Vector2(panel.size.x - 12, 74), Color(SOFT_INK, 0.55), 1.5, 5.0)
 
 
 ## 1. 技能按行分隔，天赋和档案按两列分隔。

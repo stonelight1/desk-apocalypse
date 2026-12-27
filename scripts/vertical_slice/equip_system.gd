@@ -1,5 +1,5 @@
-# 需求编号：未提供【桌边末日】装备系统第一阶段
-# 功能：生成装备、交换背包和穿戴栏，计算属性并保存装备。
+# 需求编号：未提供【桌边末日】装备、升级与图纸制作系统 v1.2
+# 功能：生成日常搜刮装备、拆解零件、按剧情图纸制作破盾武器、计算等级与装备属性并读写存档。
 # @author liusai
 extends RefCounted
 
@@ -14,6 +14,7 @@ const QUALITIES := ["普通", "精良", "稀有", "史诗", "传奇"]
 const COLORS := [
 	Color("#dcd2be"), Color("#79c388"), Color("#6aa9e8"), Color("#b78be8"), Color("#f0b454"),
 ]
+const SALVAGE_PARTS := [2, 3, 5, 8, 12]
 const AFFIX_COUNTS := [0, 1, 1, 2, 3]
 const AFFIX_NAMES := {
 	"crit": "暴击", "atk_speed": "攻速", "crit_dmg": "暴伤",
@@ -22,6 +23,8 @@ const AFFIX_NAMES := {
 const AFFIX_VALUES := {"crit": 3, "atk_speed": 5, "crit_dmg": 10, "cdr": 3, "lifesteal": 2, "pen": 2}
 const BASE_NAMES := {"atk": "攻击", "hp": "生命", "def": "防御"}
 const BASE_HP := 120
+const LEVEL_HP_STEP := 14
+const LEVEL_ATK_STEP := 4
 const TALENTS := [
 	{"id": "melee", "name": "近战", "desc": "快速挥击，暴击吸血",
 		"bonus": {"crit": 12, "atk_speed": 12, "lifesteal": 4}},
@@ -32,6 +35,19 @@ const TALENTS := [
 	{"id": "survival", "name": "生存", "desc": "增强防护，吸血续战",
 		"bonus": {"max_hp": 45, "def": 4, "lifesteal": 3}},
 ]
+const BLUEPRINTS := {
+	"ch1_shield_breaker": {
+		"id": "ch1_shield_breaker",
+		"name": "破盾重管棒",
+		"slot": "weapon",
+		"quality": 2,
+		"cost_parts": 12,
+		"base": {"atk": 22},
+		"affixes": {"pen": 8},
+		"anti_shield": true,
+		"desc": "加固重型铁管，可击穿第1章盾卫的铁链大盾",
+	},
+}
 
 var next_item_id := 2
 
@@ -46,15 +62,83 @@ static func initial_equipment() -> Dictionary:
 	}
 
 
-## 1. 按章节抽品质和槽位。
+## 1. 按当前等级计算升到下一级需要的经验。
+static func exp_for_level(level: int) -> int:
+	# 步骤1：第 1 章 180 杀左右可自然升到约 Lv.5。
+	return 35 + maxi(level - 1, 0) * 25
+
+
+## 1. 按品质返回拆解可获得的零件数。
+static func salvage_value(item: Dictionary) -> int:
+	# 步骤1：越稀有的旧装备拆出的零件越多。
+	var q := clampi(int(item.get("quality", 0)), 0, SALVAGE_PARTS.size() - 1)
+	return SALVAGE_PARTS[q]
+
+
+## 1. 按编号从背包移除装备，返回拆得的零件数。
+static func salvage_item(bag: Array, item_id: int) -> int:
+	# 步骤1：找到目标就移除并返回零件数量，找不到返回 0。
+	for i in bag.size():
+		var item: Dictionary = bag[i]
+		if int(item.id) == item_id:
+			var gain := salvage_value(item)
+			bag.remove_at(i)
+			return gain
+	return 0
+
+
+## 1. 检查当前装备的武器是否带破盾特性。
+static func has_anti_shield(equipped: Dictionary) -> bool:
+	# 步骤1：只看当前拿在手里的武器。
+	var weapon: Dictionary = equipped.get("weapon", {})
+	return bool(weapon.get("anti_shield", false))
+
+
+## 1. 检查身上或背包里是否已经拥有某张图纸做出的装备。
+static func owns_blueprint_item(blueprint_id: String, equipped: Dictionary, bag: Array) -> bool:
+	# 步骤1：防止重复消耗零件做出多把相同破关武器。
+	if not BLUEPRINTS.has(blueprint_id):
+		return false
+	var target_name := String(BLUEPRINTS[blueprint_id].name)
+	for item: Dictionary in equipped.values():
+		if not item.is_empty() and String(item.get("name", "")) == target_name:
+			return true
+	for item: Dictionary in bag:
+		if String(item.get("name", "")) == target_name:
+			return true
+	return false
+
+
+## 1. 按图纸编号打造新装备并分配唯一编号。
+func craft_blueprint(blueprint_id: String) -> Dictionary:
+	# 步骤1：复制基础属性和词条，避免外部改动污染常量表。
+	if not BLUEPRINTS.has(blueprint_id):
+		return {}
+	var bp: Dictionary = BLUEPRINTS[blueprint_id]
+	var item := {
+		"id": next_item_id,
+		"slot": String(bp.slot),
+		"quality": int(bp.quality),
+		"name": String(bp.name),
+		"base": bp.base.duplicate(true),
+		"affixes": bp.affixes.duplicate(true),
+		"anti_shield": bool(bp.get("anti_shield", false)),
+	}
+	next_item_id += 1
+	return item
+
+
+## 1. 按章节抽品质和槽位（可限制日常纸箱最高品质）。
 ## 2. 按槽位给基础属性，抽取不同词条。
 ## 3. 选名字并分配编号。
-func roll_drop(chapter_idx: int, rng: RandomNumberGenerator) -> Dictionary:
+func roll_drop(chapter_idx: int, rng: RandomNumberGenerator, max_quality := 4) -> Dictionary:
 	# 步骤1：每章从普通挪出 2% 给其他品质。
 	var weights := PackedFloat32Array([
 		600 - 20 * chapter_idx, 250 + 8 * chapter_idx, 100 + 6 * chapter_idx,
 		40 + 4 * chapter_idx, 10 + 2 * chapter_idx,
 	])
+	for q in range(max_quality + 1, weights.size()):
+		weights[q] = 0.0
 	var quality := rng.rand_weighted(weights)
 	var slot: String = SLOTS.keys()[rng.randi_range(0, SLOTS.size() - 1)]
 	# 步骤2：抽过的词条移出候选列表。
@@ -110,12 +194,15 @@ static func equip_item(equipped: Dictionary, bag: Array, item_id: int) -> bool:
 	return false
 
 
-## 1. 从主角初始属性开始计算。
+## 1. 从主角初始属性和等级成长开始计算。
 ## 2. 累加穿戴加成，把攻速百分比转成倍数。
-static func calc_stats(equipped: Dictionary) -> Dictionary:
+static func calc_stats(equipped: Dictionary, level := 1) -> Dictionary:
 	# 步骤1：每次重算，换下的装备不再加成。
+	var bonus_levels := maxi(level - 1, 0)
 	var stats := {
-		"max_hp": BASE_HP, "atk": 38, "def": 0, "crit": 0, "crit_dmg": 150,
+		"max_hp": BASE_HP + bonus_levels * LEVEL_HP_STEP,
+		"atk": 38 + bonus_levels * LEVEL_ATK_STEP,
+		"def": 0, "crit": 0, "crit_dmg": 150,
 		"atk_speed": 1.0, "cdr": 0, "lifesteal": 0, "pen": 0,
 	}
 	# 步骤2：只计算身上三件装备。
@@ -141,11 +228,11 @@ static func get_talent_bonus(talent_id: String) -> Dictionary:
 	return {}
 
 
-## 1. 先计算装备属性，清除上次天赋的影响。
+## 1. 先计算装备和等级属性，清除上次天赋的影响。
 ## 2. 叠加当前天赋，把攻速百分比转成倍数。
-static func calc_stats_with_talent(equipped: Dictionary, talent_id: String) -> Dictionary:
-	# 步骤1：复用原有装备计算。
-	var stats := calc_stats(equipped)
+static func calc_stats_with_talent(equipped: Dictionary, talent_id: String, level := 1) -> Dictionary:
+	# 步骤1：复用原有装备和等级计算。
+	var stats := calc_stats(equipped, level)
 	var bonus := get_talent_bonus(talent_id)
 	# 步骤2：只有攻速按倍数计算。
 	for key in bonus:
@@ -156,7 +243,7 @@ static func calc_stats_with_talent(equipped: Dictionary, talent_id: String) -> D
 	return stats
 
 
-## 1. 先列基础属性，再列词条和单位。
+## 1. 先列基础属性，再列词条和单位，破盾武器补简短标记。
 static func format_item_summary(item: Dictionary) -> String:
 	# 步骤1：穿透用点数，其他词条用百分比。
 	var parts := PackedStringArray()
@@ -166,6 +253,8 @@ static func format_item_summary(item: Dictionary) -> String:
 	for key in AFFIX_NAMES:
 		if item.affixes.has(key):
 			parts.append("%s+%d%s" % [AFFIX_NAMES[key], item.affixes[key], "" if key == "pen" else "%"])
+	if bool(item.get("anti_shield", false)):
+		parts.append("破盾")
 	return "  ".join(parts)
 
 

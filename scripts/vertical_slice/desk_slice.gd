@@ -10,7 +10,7 @@ const BossSystem := preload("res://scripts/vertical_slice/boss_system.gd")
 const ArchiveSystem := preload("res://scripts/vertical_slice/archive_system.gd")
 const SoundBank := preload("res://scripts/vertical_slice/sound_bank.gd")
 const TALENTS := EquipSystem.TALENTS
-const PIPE_FLIGHT_TIME := 0.46
+const PIPE_FLIGHT_TIME := 0.78
 
 const VIEW_SIZE := Vector2(1280.0, 720.0)
 # 公路可见范围约为 y=499～720。
@@ -73,12 +73,21 @@ const ZOMBIE_FRAMES := [
 ]
 const ZOMBIE_SCALE := Vector2.ONE * 0.39
 const PLAYER_FRAMES_PATH := "res://UI/Assets/Characters/Player/Config/player_gpt_frames.tres"
+const PLAYER_SB_FRAMES_PATH := "res://UI/Assets/Characters/Player/Config/player_shield_breaker_frames.tres"
+const PLAYER_AXE_FRAMES_PATH := "res://UI/Assets/Characters/Player/Config/player_fire_axe_frames.tres"
 const HIT_TEX := preload("res://UI/Assets/Effects/melee_hit_01.png")
 const CAT_GREY_FRAMES_PATH := "res://UI/Assets/Companions/Cat_Grey/cat_grey_frames.tres"
-const COIN_TEX := preload("res://UI/Assets/UI/Imported/coin_icon.png")
+const CRATE_TEX := preload("res://UI/Assets/Environment/Props/Roadside/scavenge_crate.png")
+const BANDAGE_ICON_TEX := preload("res://UI/Assets/UI/Icons/skill_bandage.png")
 const UNLOCK_PATH := "user://desk_slice_unlocks.json"
 const SAVE_PATH := "user://desk_slice_save.json"
-const EQUIP_DROP_RATE := 0.30
+const MAX_BANDAGES := 9
+const BANDAGE_HEAL_PCT := 30
+const BANDAGE_THRESHOLD := 70
+const BANDAGE_COOLDOWN := 6.0
+const CRATE_KILL_INTERVAL := 3
+const EXP_PER_ZOMBIE := 12
+const EXP_PER_CRATE := 15
 const WATCH_KILLS := 3
 const MAP_KILLS := 6
 const DAMAGE_DISPLAY_SECONDS := 3.0
@@ -92,7 +101,6 @@ const ZOMBIE_MAX_HP := 100
 const ZOMBIE_ATTACK_RANGE := 125.0
 const ZOMBIE_DAMAGE := 8
 const ZOMBIE_ATTACK_INTERVAL := 1.45
-const COIN_REWARD := 12
 
 # 策划案 v1.0 章节 ProgressNeed 数值
 const CHAPTER_NEEDS := [180, 270, 400, 540, 675, 765, 810, 900]
@@ -125,6 +133,8 @@ var alarm_start := 0.0
 var alarm_count := 0
 
 var player_frames: SpriteFrames
+var player_sb_frames: SpriteFrames
+var player_axe_frames: SpriteFrames
 var next_zombie_index := 0
 
 var world_root: Node2D
@@ -182,8 +192,17 @@ var mini_boss_kill_offset := 0
 var last_chapter_cleared := false
 var spawn_timer := 0.45
 
-var coins := 0
-var pending_coins := 0
+var parts := 0
+var bandages := 3
+var bandage_cd := 0.0
+var player_level := 1
+var player_exp := 0
+var unlocked_blueprints: Array[String] = []
+var shield_retreated := false
+var shield_hint_cd := 0.0
+var kills_since_crate := 0
+var crates_opened := 0
+var active_crate: Node2D = null
 var kills := 0
 var collected_archives: Array[String] = []
 var fresh_run := "--desk-fresh" in OS.get_cmdline_user_args()
@@ -213,9 +232,11 @@ func _ready() -> void:
 	# 步骤1：加载主角并搭好场景。
 	add_child(sound_bank)
 	_restore_progress()
-	stats = EquipSystem.calc_stats_with_talent(equipped, talent_id)
+	stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level)
 	player_hp = stats.max_hp
 	player_frames = load(PLAYER_FRAMES_PATH) as SpriteFrames
+	player_sb_frames = load(PLAYER_SB_FRAMES_PATH) as SpriteFrames
+	player_axe_frames = load(PLAYER_AXE_FRAMES_PATH) as SpriteFrames
 	world_root = Node2D.new()
 	add_child(world_root)
 	_build_background()
@@ -230,6 +251,18 @@ func _ready() -> void:
 		_unfold_map()
 	# 步骤1.2：调试只跳过这一次出场等待。
 	var args := OS.get_cmdline_user_args() + OS.get_cmdline_args()
+	if "--desk-pipe" in args and not EquipSystem.has_anti_shield(equipped):
+		if "ch1_shield_breaker" not in unlocked_blueprints:
+			unlocked_blueprints.append("ch1_shield_breaker")
+		parts += 12
+		_craft_blueprint("ch1_shield_breaker")
+		player_hp = stats.max_hp
+	if "--desk-axe" in args:
+		var axe_item := {"id": 999, "slot": "weapon", "quality": 1, "name": "消防斧", "base": {"atk": 8}, "affixes": {"crit": 3}}
+		bag.append(equipped.weapon)
+		equipped.weapon = axe_item
+		_apply_build_changes()
+		player_hp = stats.max_hp
 	if "--desk-boss" in args:
 		_spawn_boss(BossSystem.CH1)
 	elif "--desk-miniboss" in args:
@@ -712,7 +745,7 @@ func _build_player() -> void:
 	player_node.add_child(_make_shadow(116.0, 20.0))
 
 	player_sprite = AnimatedSprite2D.new()
-	player_sprite.sprite_frames = player_frames
+	player_sprite.sprite_frames = _frames_for_weapon()
 	# 原图 680x512、脚底 y=464，中心 y=256，向上偏移 208 让鞋底精确落地面。
 	player_sprite.offset = Vector2(0.0, -208.0)
 	player_sprite.scale = Vector2.ONE * 0.39
@@ -798,7 +831,7 @@ func _hp_panel(panel_size: Vector2, color: Color, radius: int) -> Panel:
 func _build_hud() -> void:
 	# 步骤1：首次打开档案时就能看到存档内容。
 	add_child(hud)
-	hud.setup(CHAPTER_TITLES, CHAPTER_NEEDS, COIN_TEX, _toggle_pin, _toggle_borderless)
+	hud.setup(CHAPTER_TITLES, CHAPTER_NEEDS, BANDAGE_ICON_TEX, _toggle_pin, _toggle_borderless)
 	hud.set_audio_callbacks(sound_bank.play.bind("ui_click", -8.0, 0.04), _toggle_mute)
 	hud.set_player_screen_pos(player_node.get_global_transform_with_canvas().origin)
 	_sync_build_hud()
@@ -810,6 +843,8 @@ func _sync_build_hud() -> void:
 	# 步骤1：使用同一份战斗属性刷新各张卡片。
 	_refresh_hud()
 	hud.set_equipment_state(equipped, bag, stats, _equip_item)
+	hud.set_progression_state(player_level, player_exp, EquipSystem.exp_for_level(player_level),
+		unlocked_blueprints, _salvage_item, _craft_blueprint)
 	hud.set_talent_state(talent_id, TALENTS, _select_talent)
 	hud.set_skills_state(skill_system.get_view(float(stats.cdr)))
 
@@ -890,12 +925,15 @@ func _process(delta: float) -> void:
 		if previous_hint != boss.skill_hint:
 			_refresh_boss_bar()
 	# 步骤2.1：普攻刚命中时也暂停技能。
+	bandage_cd = maxf(0.0, bandage_cd - delta)
+	shield_hint_cd = maxf(0.0, shield_hint_cd - delta)
 	if hitstop_timer <= 0.0:
 		_update_skills(delta)
 
 	# 步骤3：挥棒或停步时三层一起暂停。
 	if player_sprite.animation == &"walk" and hitstop_timer <= 0.0:
 		_scroll_street(delta)
+		_update_scavenge_crate(delta)
 	_update_wall_cat(delta)
 
 
@@ -984,15 +1022,15 @@ func _update_player(delta: float) -> void:
 		var dist := absf((target["node"] as Node2D).position.x - player_node.position.x)
 		var face_right := (target["node"] as Node2D).position.x > player_node.position.x
 		player_sprite.flip_h = face_right
-		var reach := PLAYER_ATTACK_RANGE + (61.0 if _is_shield_target(target) else 0.0)
+		var pipe_trim := -12.0 if EquipSystem.has_anti_shield(equipped) and not _is_shield_target(target) else 0.0
+		var reach := PLAYER_ATTACK_RANGE + (61.0 if _is_shield_target(target) else pipe_trim)
 		if dist <= reach:
 			if player_cd <= 0.0:
 				player_attacking = true
 				player_hit_done = false
 				player_sprite.speed_scale = stats.atk_speed
 				player_sprite.play(&"attack")
-				if combat_rng.randf() < 0.45:
-					sound_bank.play("player_voice", -4.0, 0.04)
+				sound_bank.play("player_voice", -4.0, 0.04)
 			else:
 				if player_sprite.animation != &"idle":
 					player_sprite.play(&"idle")
@@ -1012,7 +1050,7 @@ func _on_player_anim_finished() -> void:
 		player_cd = PLAYER_ATTACK_COOLDOWN
 		player_sprite.speed_scale = 1.0
 		player_sprite.play(&"idle")
-	elif player_skill_anim and player_sprite.animation in [&"heavy_swing", &"bandage", &"toss_pipe"]:
+	elif player_skill_anim and player_sprite.animation in [&"heavy_swing", &"bandage", &"toss_pipe", &"equip_swap"]:
 		player_skill_anim = false
 		pending_skill = {}
 		pending_skill_fired = false
@@ -1029,7 +1067,7 @@ func _play_skill_anim(anim_name: StringName, skill: Dictionary = {}) -> void:
 	pending_skill = skill
 	pending_skill_fired = skill.is_empty()
 	player_sprite.flip_h = false
-	player_sprite.speed_scale = 1.0
+	player_sprite.speed_scale = 0.70 if anim_name == &"toss_pipe" else 1.0
 	player_sprite.play(anim_name)
 
 
@@ -1078,6 +1116,10 @@ func _update_skills(delta: float) -> void:
 	_update_pipe(delta)
 	var cdr := float(stats.cdr)
 	var changed := skill_system.advance(delta, cdr)
+	# 步骤1.5：绷带改为消耗品，血量低于阈值且有存货时自动包扎。
+	if not player_skill_anim and bandages > 0 and bandage_cd <= 0.0 and player_hp * 100 < int(stats.max_hp) * BANDAGE_THRESHOLD:
+		_use_bandage()
+		_play_skill_anim(&"bandage")
 	# 步骤2：重挥后重新为铁管选择存活目标。
 	for skill: Dictionary in SkillSystem.SKILLS:
 		if not skill_system.can_trigger(skill, player_hp, int(stats.max_hp)):
@@ -1089,9 +1131,6 @@ func _update_skills(delta: float) -> void:
 				if not _has_zombie_in_radius(float(skill.radius)):
 					continue
 				_play_skill_anim(&"heavy_swing", skill)
-			"bandage":
-				_bandage(skill)
-				_play_skill_anim(&"bandage")
 			"toss_pipe":
 				if _find_visible_closest_zombie().is_empty():
 					continue
@@ -1173,17 +1212,20 @@ func _shake_on_hit(power: float) -> void:
 		shake_power = power
 
 
-## 1. 按最大生命回复，最多补到满血。
-## 2. 更新血条，头顶显示实际回复量。
-func _bandage(skill: Dictionary) -> void:
-	# 步骤1：只补缺少的生命。
+## 1. 消耗 1 卷绷带按最大生命比例回血。
+## 2. 更新血条和物资数，头顶显示回复量。
+func _use_bandage() -> void:
+	# 步骤1：扣除 1 卷绷带并进入短冷却。
+	bandages = maxi(bandages - 1, 0)
+	bandage_cd = BANDAGE_COOLDOWN
 	var max_hp := int(stats.max_hp)
-	var recovered := mini(max_hp - player_hp, roundi(max_hp * int(skill.heal) / 100.0))
+	var recovered := mini(max_hp - player_hp, roundi(max_hp * BANDAGE_HEAL_PCT / 100.0))
 	player_hp += recovered
-	# 步骤2：浅绿数字从血条上方飘起。
+	# 步骤2：浅绿数字从血条上方飘起并存档。
 	sound_bank.play("bandage", -5.0, 0.03)
 	_refresh_hud()
-	_spawn_float_text(player_node.position + Vector2(0, -210), "+%d" % recovered, Color("#baf3bc"), 20)
+	_spawn_float_text(player_node.position + Vector2(0, -210), "绷带 +%d" % recovered, Color("#baf3bc"), 18)
+	_save_progress()
 
 
 ## 1. 在松手那一帧找到画面内最近的存活丧尸。
@@ -1231,8 +1273,8 @@ func _update_pipe(delta: float) -> void:
 	var start: Vector2 = pipe_flight.start
 	var node: Node2D = target.node
 	pipe.position = start.lerp(node.position + Vector2(0, -68), progress)
-	pipe.position.y -= sin(PI * progress) * 58.0
-	pipe.rotation = -TAU * 3.0 * progress
+	pipe.position.y -= sin(PI * progress) * 76.0
+	pipe.rotation = -TAU * 3.5 * progress
 	if progress >= 1.0:
 		sound_bank.play("pipe_toss", -4.0, 0.06)
 		_damage_zombie(target, int(pipe_flight.damage), false, "", false)
@@ -1264,9 +1306,9 @@ func _spawn_due_boss() -> void:
 	# 步骤1：两种出场条件同时满足时优先打盾卫。
 	var need: int = CHAPTER_NEEDS[chapter_idx]
 	if BossSystem.should_spawn_final_boss(chapter_idx, chapter_progress, need, boss != null):
-		if not last_chapter_cleared:
+		if not last_chapter_cleared and not shield_retreated:
 			_spawn_boss(BossSystem.CH1)
-		return
+			return
 	# 步骤2：旧档超过门槛时，从本次出场再数二十五杀。
 	if BossSystem.should_spawn_mini_boss(kills - mini_boss_kill_offset, boss != null, mini_boss_defeated_count):
 		mini_boss_kill_offset = kills - BossSystem.mini_boss_kill_goal(mini_boss_defeated_count)
@@ -1321,38 +1363,57 @@ func _on_boss_impact(center: Vector2, radius: float, damage: int, slam: bool) ->
 ## 3. 店员累计击倒次数，盾卫推进章节。
 ## 4. 收下对应档案，和击倒进度一起保存。
 func _damage_boss(amount: int, critical: bool, prefix: String) -> void:
-	# 步骤1：火花跟随当前 Boss 的动作。
+	# 步骤1：若盾卫开启铁链大盾且主角未装破盾武器，伤害被大幅弹开并提示。
 	var pos := boss.position
-	boss.take_damage(amount)
+	var blocked := bool(boss.definition.get("requires_anti_shield", false)) and not EquipSystem.has_anti_shield(equipped)
+	var final_dmg := maxi(1, roundi(amount * 0.15)) if blocked else amount
+	boss.take_damage(final_dmg)
 	_spawn_hit_spark(pos + boss.hit_offset())
-	var color := Color("#ffad38") if critical else Color(1.0, 0.94, 0.72)
-	var height := -224.0 if prefix.is_empty() else -254.0
-	_spawn_float_text(pos + Vector2(0, height), prefix + "-%d" % amount, color, 30 if critical else 20)
+	var color := Color("#cfd6de") if blocked else (Color("#ffad38") if critical else Color(1.0, 0.94, 0.72))
+	var label_prefix := "铁盾弹开 " if blocked else prefix
+	var height := -224.0 if label_prefix.is_empty() else -254.0
+	_spawn_float_text(pos + Vector2(0, height), label_prefix + "-%d" % final_dmg, color, 20 if blocked else (30 if critical else 20))
+	if blocked and shield_hint_cd <= 0.0:
+		shield_hint_cd = 4.5
+		hud.show_banner("铁链大盾太硬！需要装备《破盾重管棒》")
 	if not boss.target.dead:
 		_refresh_boss_bar()
 		return
-	# 步骤2：先按当前章抽装备，再更新章节。
+	# 步骤2：发放零件、绷带、经验与对应补给箱装备。
 	var config: Dictionary = boss.definition
 	boss = null
 	hud.hide_boss_bar()
-	_spawn_coin_drop(pos, int(config.coin_count), int(config.coin_total))
+	var gain_parts := int(config.get("parts_reward", 6))
+	var gain_bandages := int(config.get("bandage_reward", 1))
+	parts += gain_parts
+	bandages = mini(MAX_BANDAGES, bandages + gain_bandages)
+	_gain_exp(int(config.get("exp_reward", 45)))
+	_spawn_float_text(pos + Vector2(0, -145), "零件+%d  绷带+%d" % [gain_parts, gain_bandages], DeskHud.GOLD, 18, 1.4)
 	_drop_boss_equipment(pos, int(config.min_quality))
-	hud.show_banner("击倒 · %s！" % config.name)
-	print("第%d章击倒：%s，获得%d金币" % [chapter_idx + 1, config.name, config.coin_total])
-	# 步骤3：按本次要求，只有击倒盾卫才能换章。
+	# 步骤2.5：若 Boss 绑定剧情图纸，立即解锁并提示制作。
+	var bp_id := String(config.get("story_blueprint", ""))
+	if not bp_id.is_empty() and bp_id not in unlocked_blueprints:
+		unlocked_blueprints.append(bp_id)
+		sound_bank.play("loot", -3.0, 0.02)
+		hud.show_banner("剧情发现 · 《破盾重管棒草图》！攒够12零件在背包制作")
+	else:
+		hud.show_banner("击倒 · %s！" % config.name)
+	print("第%d章击倒：%s，获得零件+%d 绷带+%d" % [chapter_idx + 1, config.name, gain_parts, gain_bandages])
+	# 步骤3：只有击倒盾卫才能换章。
 	if config.is_final:
 		boss_defeated_count += 1
+		shield_retreated = false
 		if chapter_idx < CHAPTER_NEEDS.size() - 1:
 			var need: int = CHAPTER_NEEDS[chapter_idx]
 			chapter_progress = maxi(0, chapter_progress - need)
 			chapter_idx += 1
 		else:
 			last_chapter_cleared = true
-		_refresh_hud()
 	else:
 		mini_boss_defeated_count += 1
-	# 步骤4：按刚击倒的 Boss 发放档案。
+	# 步骤4：发放档案、同步背包图纸并存档。
 	_collect_archive(ArchiveSystem.next_drop_for_boss(config.is_final, collected_archives))
+	_sync_build_hud()
 	_save_progress()
 
 
@@ -1518,9 +1579,15 @@ func _damage_player(amount: int) -> void:
 	_spawn_float_text(player_node.position + Vector2(0.0, -155.0), "-%d" % amount, Color(1.0, 0.45, 0.42), 18)
 	player_sprite.modulate = Color(1.5, 0.9, 0.9)
 	player_sprite.create_tween().tween_property(player_sprite, "modulate", Color.WHITE, 0.12)
-	# 步骤2：沿用原型的满血复活规则。
+	# 步骤2：未装破盾武器不敌盾卫时安全撤回街区攒零件，绝不卡死。
 	if player_hp <= 0:
 		player_hp = stats.max_hp
+		if boss != null and bool(boss.definition.get("requires_anti_shield", false)) and not EquipSystem.has_anti_shield(equipped):
+			boss.queue_free()
+			boss = null
+			hud.hide_boss_bar()
+			shield_retreated = true
+			hud.show_banner("盾卫太强，先回街区攒零件制作《破盾重管棒》！")
 	_refresh_hud()
 
 
@@ -1532,15 +1599,24 @@ func _on_zombie_killed(pos: Vector2) -> void:
 	# 步骤1：满进度只触发盾卫，不在这里换章。
 	kills += 1
 	chapter_progress += 1
-	# 步骤2：按本次要求，仅在指定击杀时掉落。
-	_spawn_coin_drop(pos)
+	# 步骤2：普通丧尸给经验与少量随身小物（不爆大件装备、不掉金币）。
+	_gain_exp(EXP_PER_ZOMBIE)
+	if bandages < MAX_BANDAGES and combat_rng.randf() < 0.20:
+		bandages += 1
+		_spawn_float_text(pos + Vector2(0, -110), "绷带 +1", Color("#baf3bc"), 16, 0.7)
+	elif combat_rng.randf() < 0.28:
+		parts += 1
+		_spawn_float_text(pos + Vector2(0, -110), "零件 +1", DeskHud.GOLD, 16, 0.7)
 	_refresh_hud()
 	if kills == WATCH_KILLS and not watch_unlocked:
 		hud.fly_pickup(world_root.to_global(pos), true, _equip_watch)
 	elif kills == MAP_KILLS and not map_unlocked:
 		hud.fly_pickup(world_root.to_global(pos), false, _unfold_map)
-	# 步骤3：一次击杀只抽一次装备。
-	_try_drop_equipment()
+	# 步骤3：累计清怪后在路边刷出可翻开的废墟纸箱（大件日常装备和主要零件从这里出）。
+	kills_since_crate += 1
+	if active_crate == null and boss == null and (kills == 2 or kills_since_crate >= CRATE_KILL_INTERVAL):
+		kills_since_crate = 0
+		_spawn_scavenge_crate()
 	# 步骤3.1：小票和本次击杀一起写入存档。
 	_collect_archive(ArchiveSystem.next_drop_for_kill(kills, collected_archives))
 	_save_progress()
@@ -1559,22 +1635,121 @@ func _collect_archive(item: Dictionary) -> void:
 	hud.set_archive_state(ArchiveSystem.get_view(collected_archives))
 
 
-## 1. 第二杀仍未出装备就必掉，其余按三成抽。
-## 2. 收进背包后更新列表和提示。
-func _try_drop_equipment() -> void:
-	# 步骤1：满包不替换已有装备。
-	if bag.size() >= EquipSystem.BAG_LIMIT:
+## 1. 在屏幕左侧路沿生成可翻开的废墟补给纸箱。
+func _spawn_scavenge_crate() -> void:
+	# 步骤1：纸箱带接地阴影，放在路面稍靠后位置。
+	var crate := Node2D.new()
+	crate.position = Vector2(-90.0, GROUND_Y - 2.0)
+	crate.z_index = 7
+	crate.add_child(_make_shadow(96.0, 16.0))
+	var sp := Sprite2D.new()
+	sp.texture = CRATE_TEX
+	sp.scale = Vector2.ONE * 0.42
+	sp.offset = Vector2(0.0, -124.0)
+	crate.add_child(sp)
+	world_root.add_child(crate)
+	active_crate = crate
+
+
+## 1. 主角向前行走时，路边纸箱随路面一起滑近。
+## 2. 走到纸箱旁自动翻开搜刮。
+func _update_scavenge_crate(delta: float) -> void:
+	# 步骤1：没有纸箱时直接返回。
+	if active_crate == null or not is_instance_valid(active_crate):
+		active_crate = null
 		return
-	var guaranteed := kills == 2 and not has_dropped_equip
-	if not guaranteed and combat_rng.randf() >= EQUIP_DROP_RATE:
+	active_crate.position.x += ROAD_SPEED * 2.2 * delta
+	# 步骤2：靠近主角脚前约 120 像素时翻开纸箱。
+	if absf(player_node.position.x - active_crate.position.x) <= 122.0:
+		_open_scavenge_crate()
+
+
+## 1. 翻开路边纸箱，产出零件、经验、绷带和日常装备。
+## 2. 播轻跳淡出动画并存档。
+func _open_scavenge_crate() -> void:
+	# 步骤1：先解除引用防止重复触发。
+	var crate := active_crate
+	active_crate = null
+	crates_opened += 1
+	var pos := crate.position
+	sound_bank.play("loot", -4.0, 0.03)
+	var gain_parts := combat_rng.randi_range(2, 4)
+	parts += gain_parts
+	_gain_exp(EXP_PER_CRATE)
+	var notes := PackedStringArray(["零件+%d" % gain_parts])
+	if bandages < MAX_BANDAGES and combat_rng.randf() < 0.55:
+		bandages += 1
+		notes.append("绷带+1")
+	# 步骤2：首个纸箱必出日常装备，后续按 55% 概率翻出普通/精良装备。
+	if bag.size() < EquipSystem.BAG_LIMIT and (not has_dropped_equip or combat_rng.randf() < 0.55):
+		var item := equip_system.roll_drop(chapter_idx, combat_rng, 1)
+		if EquipSystem.add_to_bag(bag, item):
+			has_dropped_equip = true
+			hud.show_banner("搜刮纸箱 · 获得 [%s] %s" % [EquipSystem.QUALITIES[item.quality], item.name])
+	_spawn_float_text(pos + Vector2(0, -110), "翻开纸箱  " + " ".join(notes), DeskHud.GOLD, 18, 1.1)
+	_sync_build_hud()
+	_save_progress()
+	# 步骤3：纸箱轻跳淡出消失。
+	var tw := crate.create_tween().set_parallel()
+	tw.tween_property(crate, "position:y", pos.y - 26.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(crate, "modulate:a", 0.0, 0.26)
+	tw.chain().tween_callback(crate.queue_free)
+
+
+## 1. 累加经验，满额时连续升级并按新上限回满对应增量。
+func _gain_exp(amount: int) -> void:
+	# 步骤1：每升一级都重算基础属性并在头顶给轻量提示。
+	player_exp += amount
+	var leveled := false
+	while player_exp >= EquipSystem.exp_for_level(player_level):
+		player_exp -= EquipSystem.exp_for_level(player_level)
+		player_level += 1
+		leveled = true
+	if leveled:
+		stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level)
+		player_hp = mini(player_hp + EquipSystem.LEVEL_HP_STEP, int(stats.max_hp))
+		sound_bank.play("loot", -3.5, 0.02)
+		_spawn_float_text(player_node.position + Vector2(0, -235), "升级！Lv.%d" % player_level, Color("#ffe38a"), 22, 1.2)
+		_sync_build_hud()
+
+
+## 1. 拆解背包里不需要的旧装备换取废料零件。
+func _salvage_item(item_id: int) -> void:
+	# 步骤1：按装备品质折算零件数并刷新背包。
+	var gain := EquipSystem.salvage_item(bag, item_id)
+	if gain <= 0:
 		return
-	# 步骤2：只有入包成功才提示获得。
-	var item := equip_system.roll_drop(chapter_idx, combat_rng)
-	if EquipSystem.add_to_bag(bag, item):
-		has_dropped_equip = true
-		sound_bank.play("loot", -5.0, 0.03)
-		hud.set_equipment_state(equipped, bag, stats, _equip_item)
-		hud.show_banner("获得 · [%s] %s" % [EquipSystem.QUALITIES[item.quality], item.name])
+	parts += gain
+	sound_bank.play("ui_click", -5.0, 0.04)
+	hud.show_banner("拆解旧装备 · 获得 %d 废料零件" % gain)
+	_sync_build_hud()
+	_save_progress()
+
+
+## 1. 消耗废料零件按剧情图纸亲手打造破关武器。
+## 2. 打造后直接装到手里并解除盾卫撤退暂停。
+func _craft_blueprint(bp_id: String) -> void:
+	# 步骤1：校验图纸、持有状态和零件数量。
+	if not EquipSystem.BLUEPRINTS.has(bp_id) or EquipSystem.owns_blueprint_item(bp_id, equipped, bag):
+		return
+	var bp: Dictionary = EquipSystem.BLUEPRINTS[bp_id]
+	var cost := int(bp.cost_parts)
+	if parts < cost:
+		hud.show_banner("废料零件不足（需要 %d）" % cost)
+		return
+	var crafted := equip_system.craft_blueprint(bp_id)
+	if crafted.is_empty():
+		return
+	parts -= cost
+	# 步骤2：优先直接装上，原武器放回背包。
+	var prev: Dictionary = equipped[crafted.slot]
+	equipped[crafted.slot] = crafted
+	if not prev.is_empty() and bag.size() < EquipSystem.BAG_LIMIT:
+		bag.append(prev)
+	shield_retreated = false
+	sound_bank.play("loot", -3.0, 0.02)
+	hud.show_banner("制作成功 · 已装备《%s》！" % crafted.name)
+	_apply_build_changes(true)
 
 
 ## 1. 换上指定装备，重算属性和当前挥棒速度。
@@ -1583,9 +1758,11 @@ func _equip_item(item_id: int) -> void:
 	# 步骤1：换装不额外回血，血量不超过上限。
 	if not EquipSystem.equip_item(equipped, bag, item_id):
 		return
+	if EquipSystem.has_anti_shield(equipped):
+		shield_retreated = false
 	sound_bank.play("ui_click", -7.0, 0.04)
-	# 步骤2：按当前天赋同步换装结果。
-	_apply_build_changes()
+	# 步骤2：按当前天赋同步换装结果并播放掏包换装动作。
+	_apply_build_changes(true)
 
 
 ## 1. 替换当前天赋。
@@ -1601,10 +1778,33 @@ func _select_talent(id: String) -> void:
 
 ## 1. 重算装备和天赋，限制血量并同步攻速。
 ## 2. 刷新各张卡片并保存进度。
-func _apply_build_changes() -> void:
+## 1. 按当前手里拿的武器名称返回专属动画集。
+func _frames_for_weapon() -> SpriteFrames:
+	# 步骤1：没有专属动作的武器自动回退到默认棒球棍动画。
+	var weapon: Dictionary = equipped.get("weapon", {})
+	var wname := String(weapon.get("name", ""))
+	if (bool(weapon.get("anti_shield", false)) or wname == "破盾重管棒") and player_sb_frames != null:
+		return player_sb_frames
+	if wname == "消防斧" and player_axe_frames != null:
+		return player_axe_frames
+	return player_frames
+
+
+func _apply_build_changes(play_swap := false) -> void:
 	# 步骤1：提高生命上限时不额外回血。
-	stats = EquipSystem.calc_stats_with_talent(equipped, talent_id)
+	stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level)
 	player_hp = mini(player_hp, stats.max_hp)
+	if player_sprite != null:
+		var want_frames := _frames_for_weapon()
+		var swapped_frames := player_sprite.sprite_frames != want_frames
+		if swapped_frames:
+			player_sprite.sprite_frames = want_frames
+		if play_swap and want_frames.has_animation(&"equip_swap"):
+			_play_skill_anim(&"equip_swap")
+			_spawn_hit_spark(player_node.position + Vector2(0.0, -72.0))
+		elif swapped_frames:
+			var cur_anim := player_sprite.animation
+			player_sprite.play(cur_anim if want_frames.has_animation(cur_anim) else &"walk")
 	if player_attacking:
 		player_sprite.speed_scale = stats.atk_speed
 	# 步骤2：卡片打开时也立即更新。
@@ -1631,13 +1831,17 @@ func _restore_progress() -> void:
 	if not data is Dictionary or not data.get("has_dropped_equip") is bool:
 		push_error("进度存档格式有误：%s" % SAVE_PATH)
 		return
-	# 步骤2.1：保留旧字段，店员另记次数和偏移。
+	# 步骤2.1：兼容旧档，缺少的新物资/等级字段自动补默认值。
 	data.get_or_add("boss_defeated_count", 0)
 	data.get_or_add("boss_kill_offset", 0)
 	data.get_or_add("mini_boss_defeated_count", 0)
 	data.get_or_add("mini_boss_kill_offset", 0)
-	for key in ["coins", "kills", "chapter_idx", "chapter_progress", "boss_defeated_count", "boss_kill_offset",
-			"mini_boss_defeated_count", "mini_boss_kill_offset"]:
+	data.get_or_add("parts", 0)
+	data.get_or_add("bandages", 3)
+	data.get_or_add("player_level", 1)
+	data.get_or_add("player_exp", 0)
+	for key in ["kills", "chapter_idx", "chapter_progress", "boss_defeated_count", "boss_kill_offset",
+			"mini_boss_defeated_count", "mini_boss_kill_offset", "parts", "bandages", "player_level", "player_exp"]:
 		var value: Variant = data.get(key)
 		if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value < 0 or int(value) != value:
 			push_error("进度存档字段有误：%s" % key)
@@ -1651,7 +1855,16 @@ func _restore_progress() -> void:
 		return
 	equipped = equipment.equipped
 	bag = equipment.bag
-	coins = int(data.coins)
+	parts = int(data.parts)
+	bandages = clampi(int(data.bandages), 0, MAX_BANDAGES)
+	player_level = maxi(1, int(data.player_level))
+	player_exp = maxi(0, int(data.player_exp))
+	unlocked_blueprints.clear()
+	var saved_bps: Variant = data.get("unlocked_blueprints", [])
+	if saved_bps is Array:
+		for bp_id in saved_bps:
+			if bp_id is String and EquipSystem.BLUEPRINTS.has(bp_id) and bp_id not in unlocked_blueprints:
+				unlocked_blueprints.append(bp_id)
 	kills = int(data.kills)
 	boss_defeated_count = int(data.boss_defeated_count)
 	boss_kill_offset = int(data.boss_kill_offset)
@@ -1688,7 +1901,9 @@ func _save_progress() -> void:
 	var data := equip_system.serialize(equipped, bag)
 	# 步骤1.1：档案只存编号，故事从档案表读取。
 	data.merge({
-		"coins": coins + pending_coins, "kills": kills, "chapter_idx": chapter_idx,
+		"parts": parts, "bandages": bandages, "player_level": player_level, "player_exp": player_exp,
+		"unlocked_blueprints": unlocked_blueprints,
+		"kills": kills, "chapter_idx": chapter_idx,
 		"boss_defeated_count": boss_defeated_count, "boss_kill_offset": boss_kill_offset,
 		"mini_boss_defeated_count": mini_boss_defeated_count, "mini_boss_kill_offset": mini_boss_kill_offset,
 		"last_chapter_cleared": last_chapter_cleared,
@@ -1768,57 +1983,6 @@ func _save_unlocks() -> void:
 		push_error("写入道具存档失败：%s" % error_string(file.get_error()))
 
 
-## 1. 在伤害数字左侧显示奖励。
-## 2. 金币旋转弹起，落地后再弹一下。
-## 3. 飞到金币栏后入账。
-func _spawn_coin_drop(pos: Vector2, count := 1, total := COIN_REWARD) -> void:
-	# 步骤1：奖励和伤害分开显示。
-	pending_coins += total
-	_spawn_float_text(pos + Vector2(-60.0, -115.0), "+%d" % total, Color("#ffdf62"), 24, 0.55)
-	# 步骤2：每枚按整数分配，余数随第一枚发出。
-	@warning_ignore("integer_division")
-	var amount := total / count
-	for i: int in count:
-		var spread := (i - (count - 1) * 0.5) * 42.0
-		_animate_coin(pos, spread, amount + (total % count if i == 0 else 0))
-
-
-## 1. 从击倒位置抛出一枚金币。
-## 2. 按横向间隔散开再落地。
-## 3. 飞到金币栏后只结算这一枚。
-func _animate_coin(pos: Vector2, spread: float, amount: int) -> void:
-	# 步骤1：同一批金币从同一点飞出。
-	var coin := Sprite2D.new()
-	coin.texture = COIN_TEX
-	coin.z_index = 40
-	coin.scale = Vector2.ONE * 0.048
-	coin.position = pos + Vector2(0.0, -48.0)
-	world_root.add_child(coin)
-
-	# 步骤2：落地时反向轻转，弹起 11 像素。
-	var tw := coin.create_tween().set_trans(Tween.TRANS_QUAD)
-	var peak := Vector2(-12.0 + spread * 0.72, -98.0 - absf(spread) * 0.56)
-	tw.tween_property(coin, "position", pos + peak, 0.16).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(coin, "rotation_degrees", -24.0, 0.16)
-	pos.x += spread
-	tw.tween_property(coin, "position", pos + Vector2(-20.0, -14.0), 0.2).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(coin, "rotation_degrees", 12.0, 0.2)
-	tw.tween_property(coin, "position", pos + Vector2(-23.0, -25.0), 0.08).set_ease(Tween.EASE_OUT)
-	tw.tween_property(coin, "position", pos + Vector2(-26.0, -14.0), 0.08).set_ease(Tween.EASE_IN)
-
-	# 步骤3：保持从掉落到入账共 0.82 秒。
-	tw.tween_property(coin, "position", Vector2(44.0, 36.0), 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	tw.parallel().tween_property(coin, "scale", Vector2.ONE * 0.025, 0.3)
-	tw.parallel().tween_property(coin, "rotation_degrees", 0.0, 0.3)
-	tw.tween_callback(func():
-		pending_coins -= amount
-		coins += amount
-		sound_bank.play("coin", -5.0, 0.03)
-		_refresh_hud()
-		coin.queue_free()
-	)
-
-
 func _spawn_float_text(pos: Vector2, text_value: String, color: Color, font_size: int, fade_delay := 0.25) -> void:
 	var lbl := Label.new()
 	lbl.text = text_value
@@ -1877,7 +2041,7 @@ func _refresh_hud() -> void:
 	_update_hp_bar()
 	player_hp_label.text = "%d/%d" % [player_hp, stats.max_hp]
 	# 步骤2：同步轮盘签条和地图。
-	hud.update_stats(coins, kills, chapter_idx, chapter_progress)
+	hud.update_stats(bandages, MAX_BANDAGES, parts, kills, chapter_idx, chapter_progress)
 
 
 func _find_closest_zombie() -> Dictionary:

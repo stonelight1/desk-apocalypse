@@ -31,7 +31,7 @@ const MIN_INTERVAL_MS := {
 	"coin": 500,
 	"loot": 350,
 	"ui_click": 80,
-	"player_voice": 1800,
+	"player_voice": 180,
 	"zombie_voice": 900,
 	"cat_meow": 12000,
 }

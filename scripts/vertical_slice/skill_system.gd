@@ -1,5 +1,5 @@
-# 需求编号：未提供【桌边末日】自动技能系统第一阶段
-# 功能：按装备缩短冷却，判断自动释放时机并提供面板数据。
+# 需求编号：未提供【桌边末日】自动技能系统 v1.2
+# 功能：管理主动战斗技能冷却与触发时机（绷带已独立为消耗品）。
 # @author liusai
 extends RefCounted
 
@@ -8,11 +8,6 @@ const SKILLS := [
 		"id": "heavy_swing", "name": "回旋重挥", "base_cd": 6.0,
 		"radius": 185, "power": 165,
 		"desc": "半径 {radius} 像素内，造成 {power}% 攻击力伤害",
-	},
-	{
-		"id": "bandage", "name": "救急包扎", "base_cd": 14.0,
-		"threshold": 85, "heal": 22,
-		"desc": "生命低于 {threshold}% 时，回复最大生命的 {heal}%",
 	},
 	{
 		"id": "toss_pipe", "name": "铁管飞掷", "base_cd": 8.5,
@@ -49,14 +44,10 @@ func advance(delta: float, cdr: float) -> bool:
 	return changed
 
 
-## 1. 如果还在冷却，就等待。
-## 2. 包扎只在生命严格低于指定比例时触发。
-func can_trigger(skill: Dictionary, hp: int, max_hp: int) -> bool:
+## 1. 冷却结束即可自动触发。
+func can_trigger(skill: Dictionary, _hp: int, _max_hp: int) -> bool:
 	# 步骤1：首次进入战斗时技能就绪。
-	if float(_remaining_ratio.get(skill.id, 0.0)) > 0.0:
-		return false
-	# 步骤2：用整数比较，等于 85% 时不包扎。
-	return skill.id != "bandage" or hp * 100 < max_hp * int(skill.threshold)
+	return float(_remaining_ratio.get(skill.id, 0.0)) <= 0.0
 
 
 ## 1. 实际出手后才开始冷却。
