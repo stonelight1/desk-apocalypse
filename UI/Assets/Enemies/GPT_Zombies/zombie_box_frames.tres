@@ -1,7 +1,7 @@
 ; 需求编号：未提供【轻末日小僵尸】
-; 功能：播放纸箱头丧尸行走动画。
+; 功能：播放铁箱头丧尸行走动画。
 ; @author liusai
-[gd_resource type="SpriteFrames" load_steps=9 format=3]
+[gd_resource type="SpriteFrames" load_steps=7 format=3]
 
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/GPT_Zombies/box/walk_01.png" id="1"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/GPT_Zombies/box/walk_02.png" id="2"]
@@ -9,12 +9,11 @@
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/GPT_Zombies/box/walk_04.png" id="4"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/GPT_Zombies/box/walk_05.png" id="5"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/GPT_Zombies/box/walk_06.png" id="6"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/GPT_Zombies/box/walk_07.png" id="7"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/GPT_Zombies/box/walk_08.png" id="8"]
 
 [resource]
 animations = [{
-"frames": [{
+"frames": [
+{
 "duration": 1.0,
 "texture": ExtResource("1")
 }, {
@@ -32,14 +31,9 @@ animations = [{
 }, {
 "duration": 1.0,
 "texture": ExtResource("6")
-}, {
-"duration": 1.0,
-"texture": ExtResource("7")
-}, {
-"duration": 1.0,
-"texture": ExtResource("8")
-}],
+}
+],
 "loop": true,
 "name": &"walk",
-"speed": 8.5
+"speed": 7.5
 }]

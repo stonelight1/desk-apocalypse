@@ -6,7 +6,7 @@ extends RefCounted
 const BAG_LIMIT := 8
 const SLOTS := {"weapon": "武器", "armor": "防具", "accessory": "饰品"}
 const NAMES := {
-	"weapon": ["锈铁管", "消防斧", "旧菜刀", "拆箱撬棍"],
+	"weapon": ["锈铁管", "消防斧", "拆箱撬棍"],
 	"armor": ["军绿外套", "帆布背心", "破旧风衣", "补丁夹克"],
 	"accessory": ["裂屏指南针", "铜口哨", "旧徽章", "褪色腕带"],
 }
@@ -25,6 +25,9 @@ const BASE_NAMES := {"atk": "攻击", "hp": "生命", "def": "防御"}
 const BASE_HP := 120
 const LEVEL_HP_STEP := 14
 const LEVEL_ATK_STEP := 4
+const EARLY_LEVEL_STEPS := 6
+const DEFERRED_HP := 4
+const DEFERRED_ATK := 1
 const TALENTS := [
 	{"id": "melee", "name": "近战", "desc": "快速挥击，暴击吸血",
 		"bonus": {"crit": 12, "atk_speed": 12, "lifesteal": 4}},
@@ -64,7 +67,7 @@ static func initial_equipment() -> Dictionary:
 
 ## 1. 按当前等级计算升到下一级需要的经验。
 static func exp_for_level(level: int) -> int:
-	# 步骤1：第 1 章 180 杀左右可自然升到约 Lv.5。
+	# 步骤1：保留旧存档的升级经验要求。
 	return 35 + maxi(level - 1, 0) * 25
 
 
@@ -166,10 +169,16 @@ func roll_drop(chapter_idx: int, rng: RandomNumberGenerator, max_quality := 4) -
 	return item
 
 
+## 1. 掉落和换回旧武器共用八格上限。
+static func has_bag_space(bag: Array) -> bool:
+	# 步骤1：检查背包还能否放下一件装备。
+	return bag.size() < BAG_LIMIT
+
+
 ## 1. 背包有空位才收下装备。
 static func add_to_bag(bag: Array, item: Dictionary) -> bool:
 	# 步骤1：最多保留八件，不覆盖旧装备。
-	if bag.size() >= BAG_LIMIT:
+	if not has_bag_space(bag):
 		return false
 	bag.append(item)
 	return true
@@ -194,14 +203,17 @@ static func equip_item(equipped: Dictionary, bag: Array, item_id: int) -> bool:
 	return false
 
 
-## 1. 从主角初始属性和等级成长开始计算。
+## 1. 前六次升级放慢成长，后六次逐级补回。
 ## 2. 累加穿戴加成，把攻速百分比转成倍数。
 static func calc_stats(equipped: Dictionary, level := 1) -> Dictionary:
-	# 步骤1：每次重算，换下的装备不再加成。
+	# 步骤1：每级暂缓 4 生命和 1 攻击，13 级补齐。
 	var bonus_levels := maxi(level - 1, 0)
+	var early := mini(bonus_levels, EARLY_LEVEL_STEPS)
+	var caught_up := clampi(bonus_levels - EARLY_LEVEL_STEPS, 0, EARLY_LEVEL_STEPS)
+	var deferred := early - caught_up
 	var stats := {
-		"max_hp": BASE_HP + bonus_levels * LEVEL_HP_STEP,
-		"atk": 38 + bonus_levels * LEVEL_ATK_STEP,
+		"max_hp": BASE_HP + bonus_levels * LEVEL_HP_STEP - deferred * DEFERRED_HP,
+		"atk": 38 + bonus_levels * LEVEL_ATK_STEP - deferred * DEFERRED_ATK,
 		"def": 0, "crit": 0, "crit_dmg": 150,
 		"atk_speed": 1.0, "cdr": 0, "lifesteal": 0, "pen": 0,
 	}

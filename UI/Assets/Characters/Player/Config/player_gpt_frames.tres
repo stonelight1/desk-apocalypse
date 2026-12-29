@@ -1,4 +1,4 @@
-[gd_resource type="SpriteFrames" load_steps=49 format=3]
+[gd_resource type="SpriteFrames" load_steps=45 format=3]
 
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_01.png" id="1_idle_01"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_02.png" id="2_idle_02"]
@@ -12,8 +12,6 @@
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_04.png" id="10_walk_04"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_05.png" id="11_walk_05"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_06.png" id="12_walk_06"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_07.png" id="13_walk_07"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_08.png" id="14_walk_08"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/attack/attack_01.png" id="15_attack_01"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/attack/attack_02.png" id="16_attack_02"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/attack/attack_03.png" id="17_attack_03"]
@@ -26,8 +24,6 @@
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_04.png" id="24_hs_04"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_05.png" id="25_hs_05"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_06.png" id="26_hs_06"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_07.png" id="27_hs_07"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/heavy_swing/heavy_swing_08.png" id="28_hs_08"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_01.png" id="29_bd_01"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_02.png" id="30_bd_02"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_03.png" id="31_bd_03"]
@@ -93,16 +89,10 @@ animations = [{
 }, {
 "duration": 1.0,
 "texture": ExtResource("12_walk_06")
-}, {
-"duration": 1.0,
-"texture": ExtResource("13_walk_07")
-}, {
-"duration": 1.0,
-"texture": ExtResource("14_walk_08")
 }],
 "loop": true,
 "name": &"walk",
-"speed": 8.0
+"speed": 6.4
 }, {
 "frames": [{
 "duration": 1.3,
@@ -145,12 +135,6 @@ animations = [{
 }, {
 "duration": 0.95,
 "texture": ExtResource("26_hs_06")
-}, {
-"duration": 1.0,
-"texture": ExtResource("27_hs_07")
-}, {
-"duration": 1.0,
-"texture": ExtResource("28_hs_08")
 }],
 "loop": false,
 "name": &"heavy_swing",
@@ -209,25 +193,25 @@ animations = [{
 "speed": 11.5
 }, {
 "frames": [{
-"duration": 1.1,
-"texture": ExtResource("91_es_01")
-}, {
-"duration": 1.3,
-"texture": ExtResource("92_es_02")
-}, {
 "duration": 1.0,
 "texture": ExtResource("91_es_01")
 }, {
-"duration": 1.4,
+"duration": 1.0,
 "texture": ExtResource("92_es_02")
 }, {
-"duration": 1.1,
+"duration": 1.0,
 "texture": ExtResource("93_es_03")
 }, {
-"duration": 1.1,
+"duration": 1.0,
+"texture": ExtResource("94_es_04")
+}, {
+"duration": 1.0,
+"texture": ExtResource("95_es_05")
+}, {
+"duration": 1.0,
 "texture": ExtResource("96_es_06")
 }],
 "loop": false,
 "name": &"equip_swap",
-"speed": 6.8
+"speed": 6.5
 }]

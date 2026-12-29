@@ -168,25 +168,25 @@ animations = [{
 "speed": 11.0
 }, {
 "frames": [{
-"duration": 1.1,
-"texture": ExtResource("35_es_01")
-}, {
-"duration": 1.3,
-"texture": ExtResource("36_es_02")
-}, {
 "duration": 1.0,
 "texture": ExtResource("35_es_01")
 }, {
-"duration": 1.4,
+"duration": 1.0,
 "texture": ExtResource("36_es_02")
 }, {
-"duration": 1.1,
+"duration": 1.0,
 "texture": ExtResource("37_es_03")
 }, {
-"duration": 1.1,
+"duration": 1.0,
+"texture": ExtResource("38_es_04")
+}, {
+"duration": 1.0,
+"texture": ExtResource("39_es_05")
+}, {
+"duration": 1.0,
 "texture": ExtResource("40_es_06")
 }],
 "loop": false,
 "name": &"equip_swap",
-"speed": 6.8
+"speed": 6.5
 }]

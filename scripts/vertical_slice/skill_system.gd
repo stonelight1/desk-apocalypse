@@ -1,21 +1,27 @@
 # 需求编号：未提供【桌边末日】自动技能系统 v1.2
-# 功能：管理主动战斗技能冷却与触发时机（绷带已独立为消耗品）。
+# 功能：管理战斗专注值、主动技能冷却与触发时机。
 # @author liusai
 extends RefCounted
 
+const MAX_FOCUS := 100.0
+const FOCUS_PER_SECOND := 6.0
+const FOCUS_ON_HIT := 12.0
+const FOCUS_ON_CRIT := 16.0
 const SKILLS := [
 	{
 		"id": "heavy_swing", "name": "回旋重挥", "base_cd": 6.0,
-		"radius": 185, "power": 165,
+		"radius": 185, "power": 165, "focus_cost": 35,
 		"desc": "半径 {radius} 像素内，造成 {power}% 攻击力伤害",
 	},
 	{
 		"id": "toss_pipe", "name": "铁管飞掷", "base_cd": 8.5,
-		"power": 140,
+		"power": 140, "focus_cost": 30,
 		"desc": "投向最近丧尸，造成 {power}% 攻击力伤害",
 	},
 ]
 
+# 专注只在本局使用，开局自动回满。
+var focus := MAX_FOCUS
 # 记录剩余比例，换装后保留冷却进度。
 var _remaining_ratio := {}
 
@@ -44,29 +50,43 @@ func advance(delta: float, cdr: float) -> bool:
 	return changed
 
 
-## 1. 冷却结束即可自动触发。
-func can_trigger(skill: Dictionary, _hp: int, _max_hp: int) -> bool:
-	# 步骤1：首次进入战斗时技能就绪。
-	return float(_remaining_ratio.get(skill.id, 0.0)) <= 0.0
+## 1. 恢复专注，最多回到满值。
+## 2. 如果刚够释放技能，就通知手册刷新。
+func recover_focus(amount: float) -> bool:
+	# 步骤1：记住恢复前的专注值。
+	var previous := focus
+	focus = minf(MAX_FOCUS, focus + amount)
+	# 步骤2：蓄力结束时才需要更新提示。
+	for skill: Dictionary in SKILLS:
+		if previous < float(skill.focus_cost) and can_trigger(skill):
+			return true
+	return false
 
 
-## 1. 实际出手后才开始冷却。
-func start_cooldown(skill: Dictionary) -> void:
-	# 步骤1：本次冷却还剩完整一轮。
+## 1. 冷却结束且专注足够时才能自动释放。
+func can_trigger(skill: Dictionary) -> bool:
+	# 步骤1：按策划案 22.4 检查技能所需专注。
+	return float(_remaining_ratio.get(skill.id, 0.0)) <= 0.0 and focus >= float(skill.focus_cost)
+
+
+## 1. 技能出手时扣除专注并开始冷却。
+func spend_focus_and_start_cooldown(skill: Dictionary) -> void:
+	# 步骤1：每次出手只扣一次专注。
+	focus -= float(skill.focus_cost)
 	_remaining_ratio[skill.id] = 1.0
 
 
-## 1. 计算各技能的有效冷却和剩余秒数。
+## 1. 同步技能消耗、冷却时间和就绪状态。
 ## 2. 只发给面板独立的只读数据。
 func get_view(cdr: float) -> Array:
-	# 步骤1：active 表示冷却已结束。
+	# 步骤1：手册和自动释放共用就绪条件。
 	var items := []
 	for skill: Dictionary in SKILLS:
 		var cd := effective_cd(float(skill.base_cd), cdr)
 		var remain := float(_remaining_ratio.get(skill.id, 0.0)) * cd
 		var item := {
 			"name": skill.name, "desc": String(skill.desc).format(skill),
-			"cd": cd, "remain": remain, "active": remain <= 0.0,
+			"focus_cost": skill.focus_cost, "cd": cd, "remain": remain, "active": can_trigger(skill),
 		}
 		# 步骤2：单条内容和列表都禁止改写。
 		item.make_read_only()

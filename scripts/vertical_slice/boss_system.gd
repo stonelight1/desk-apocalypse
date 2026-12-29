@@ -85,6 +85,7 @@ func setup(config: Dictionary, helmet_frames: SpriteFrames) -> void:
 ## 1. 同时计算两种攻击的冷却。
 ## 2. 前摇结束才出手，收招后再靠近。
 ## 3. 走到近处停步，优先使用技能。
+## 4. 显示招式名，从头播放攻击动作。
 func advance(delta: float, player_pos: Vector2) -> void:
 	# 步骤1：主场景顿帧时不会推进这里。
 	if phase == Phase.DEAD:
@@ -120,21 +121,19 @@ func advance(delta: float, player_pos: Vector2) -> void:
 		phase = Phase.SLAM
 		_attack = definition.slam
 		_slam_cd = float(_attack.cooldown)
-		skill_hint = "蓄力 · " + String(_attack.name)
-		if _has_skill_anim:
-			_body.position = Vector2.ZERO
-			_body.rotation = 0.0
-			_body.play(definition.skill_anim)
 	elif _pounce_cd <= 0.0:
 		phase = Phase.POUNCE
 		_attack = definition.pounce
 		_pounce_cd = float(_attack.cooldown)
-		if _has_skill_anim:
-			_body.position = Vector2.ZERO
-			_body.rotation = 0.0
-			_body.play(definition.skill_anim)
 	else:
 		return
+	# 步骤4：每次都从起手帧开始，避免接着上次的动作播。
+	skill_hint = ("蓄力 · " if phase == Phase.SLAM else "快攻 · ") + String(_attack.name)
+	if _has_skill_anim:
+		_body.position = Vector2.ZERO
+		_body.rotation = 0.0
+		_body.stop()
+		_body.play(definition.skill_anim)
 	_left = float(_attack.windup)
 	_center = player_pos - position
 	if phase == Phase.SLAM:

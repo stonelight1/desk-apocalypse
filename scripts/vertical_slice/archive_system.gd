@@ -6,14 +6,17 @@ extends RefCounted
 const RECEIPT_KILLS := 8
 const RECEIPT := {
 	"id": "ch1_receipt", "title": "便利店旧小票", "icon_file": "archive_receipt.png",
+	"hint": "再往街角走走吧，那盏灯还亮着。",
 	"story": "21:47 关东煮×2、创可贴×1。背面写着：灯别关，晚点还有人回来。",
 }
 const PHOTO := {
 	"id": "ch1_photo", "title": "街角拍立得", "icon_file": "archive_photo.png",
+	"hint": "留意晚班便利店员，找找小灰猫的踪迹吧。",
 	"story": "照片背面用红笔圈出墙头的小灰猫：“它每天傍晚都会来这里等晚饭。”",
 }
 const LOGBOOK := {
 	"id": "ch1_log", "title": "夜班值班手记", "icon_file": "archive_log.png",
+	"hint": "击倒街口的铁链路障盾卫后，找找有人留下的字迹吧。",
 	"story": "最后一行字迹很潦草：“门口的路障锁好了，看到这张纸就往早高峰那边走。”",
 }
 const ARCHIVES := [RECEIPT, PHOTO, LOGBOOK]

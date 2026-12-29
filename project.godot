@@ -20,6 +20,7 @@ GameManager="*res://scripts/core/game_manager.gd"
 
 [display]
 
+window/per_pixel_transparency/allowed=true
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/size/window_width_override=960
