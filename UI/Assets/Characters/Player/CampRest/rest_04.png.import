@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://tfto8c58ce1o"
-path="res://.godot/imported/bandage_08.png-f6e7a6b72a6ef912af9f1a538473f698.ctex"
+uid="uid://cf8cofjx6lu38"
+path="res://.godot/imported/rest_04.png-4e9b7a99ee36a03f5c16a9273f2102e9.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_08.png"
-dest_files=["res://.godot/imported/bandage_08.png-f6e7a6b72a6ef912af9f1a538473f698.ctex"]
+source_file="res://UI/Assets/Characters/Player/CampRest/rest_04.png"
+dest_files=["res://.godot/imported/rest_04.png-4e9b7a99ee36a03f5c16a9273f2102e9.ctex"]
 
 [params]
 

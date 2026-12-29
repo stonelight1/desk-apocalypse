@@ -1,0 +1,34 @@
+[gd_resource type="SpriteFrames" load_steps=7 format=3]
+
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/CampRest/rest_01.png" id="1_rest_01"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/CampRest/rest_02.png" id="2_rest_02"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/CampRest/rest_03.png" id="3_rest_03"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/CampRest/rest_04.png" id="4_rest_04"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/CampRest/rest_05.png" id="5_rest_05"]
+[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/CampRest/rest_06.png" id="6_rest_06"]
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.4,
+"texture": ExtResource("1_rest_01")
+}, {
+"duration": 1.0,
+"texture": ExtResource("2_rest_02")
+}, {
+"duration": 1.2,
+"texture": ExtResource("3_rest_03")
+}, {
+"duration": 1.3,
+"texture": ExtResource("4_rest_04")
+}, {
+"duration": 1.1,
+"texture": ExtResource("5_rest_05")
+}, {
+"duration": 1.2,
+"texture": ExtResource("6_rest_06")
+}],
+"loop": true,
+"name": &"rest",
+"speed": 3.2
+}]

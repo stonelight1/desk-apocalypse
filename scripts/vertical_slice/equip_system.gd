@@ -23,11 +23,21 @@ const AFFIX_NAMES := {
 const AFFIX_VALUES := {"crit": 3, "atk_speed": 5, "crit_dmg": 10, "cdr": 3, "lifesteal": 2, "pen": 2}
 const BASE_NAMES := {"atk": "攻击", "hp": "生命", "def": "防御"}
 const BASE_HP := 120
-const LEVEL_HP_STEP := 14
-const LEVEL_ATK_STEP := 4
-const EARLY_LEVEL_STEPS := 6
-const DEFERRED_HP := 4
-const DEFERRED_ATK := 1
+const LEVEL_ATK_STEP := 3
+const LEVEL_CRIT_DMG_STEP := 2
+const LEVEL_SPEED_STEP := 0.015
+const WEAPON_CLASSES := {
+	"club": "棍棒类", "axe": "斧类", "blade": "长刃刀", "heavy": "重械类",
+	"polearm": "长柄类", "shield": "拳盾类", "throw": "投掷类", "bow": "弓弩类",
+	"pistol": "手枪气钉", "smg": "连射冲锋", "shotgun": "霰弹重火", "tech": "科技充能",
+}
+const MASTERY_TIERS := [
+	{"name": "生疏", "hits": 0, "atk_pct": 0, "atk_speed": 0, "crit": 0},
+	{"name": "顺手", "hits": 25, "atk_pct": 8, "atk_speed": 5, "crit": 3},
+	{"name": "趁手", "hits": 80, "atk_pct": 16, "atk_speed": 10, "crit": 6},
+	{"name": "精通", "hits": 180, "atk_pct": 25, "atk_speed": 15, "crit": 10},
+	{"name": "本命", "hits": 350, "atk_pct": 36, "atk_speed": 22, "crit": 15},
+]
 const TALENTS := [
 	{"id": "melee", "name": "近战", "desc": "快速挥击，暴击吸血",
 		"bonus": {"crit": 12, "atk_speed": 12, "lifesteal": 4}},
@@ -203,19 +213,70 @@ static func equip_item(equipped: Dictionary, bag: Array, item_id: int) -> bool:
 	return false
 
 
-## 1. 前六次升级放慢成长，后六次逐级补回。
-## 2. 累加穿戴加成，把攻速百分比转成倍数。
+## 1. 按当前武器名称或自带字段判断所属武器大类。
+static func get_weapon_class(weapon: Dictionary) -> String:
+	# 步骤1：优先读取武器自带大类字段，老存档按名称兼容推断。
+	if weapon.is_empty():
+		return "club"
+	var declared := String(weapon.get("weapon_class", ""))
+	if WEAPON_CLASSES.has(declared):
+		return declared
+	var wname := String(weapon.get("name", ""))
+	if wname.contains("斧"):
+		return "axe"
+	if bool(weapon.get("anti_shield", false)) or wname.contains("重管"):
+		return "heavy"
+	return "club"
+
+
+## 1. 返回武器大类的中文名称。
+static func get_weapon_class_name(cls: String) -> String:
+	# 步骤1：未知大类默认显示棍棒类。
+	return String(WEAPON_CLASSES.get(cls, "棍棒类"))
+
+
+## 1. 按累计命中次数返回当前熟练度档位索引（0~4）。
+static func get_mastery_tier(hits: int) -> int:
+	# 步骤1：从高档位往下找第一个满足命中次数的档位。
+	for i in range(MASTERY_TIERS.size() - 1, -1, -1):
+		if hits >= int(MASTERY_TIERS[i].hits):
+			return i
+	return 0
+
+
+## 1. 汇总当前武器的所属大类、档位、下一档目标和加成数值。
+static func get_mastery_view(weapon: Dictionary, mastery_map: Dictionary) -> Dictionary:
+	# 步骤1：查出该大类当前命中数和档位。
+	var cls := get_weapon_class(weapon)
+	var hits := maxi(0, int(mastery_map.get(cls, 0)))
+	var tier_idx := get_mastery_tier(hits)
+	var tier: Dictionary = MASTERY_TIERS[tier_idx]
+	var next_hits := int(MASTERY_TIERS[tier_idx + 1].hits) if tier_idx + 1 < MASTERY_TIERS.size() else int(tier.hits)
+	return {
+		"class_id": cls,
+		"class_name": get_weapon_class_name(cls),
+		"hits": hits,
+		"tier_index": tier_idx,
+		"tier_name": String(tier.name),
+		"next_hits": next_hits,
+		"is_max": tier_idx + 1 >= MASTERY_TIERS.size(),
+		"atk_pct": int(tier.atk_pct),
+		"atk_speed": int(tier.atk_speed),
+		"crit": int(tier.crit),
+	}
+
+
+## 1. 按体能等级计算基础属性（升级长爆发/攻速/耐力，不凭空暴涨生命）。
+## 2. 累加穿戴装备的基础属性与词条。
 static func calc_stats(equipped: Dictionary, level := 1) -> Dictionary:
-	# 步骤1：每级暂缓 4 生命和 1 攻击，13 级补齐。
+	# 步骤1：每级体能提升攻击+3、暴伤+2%、攻速+1.5%，每2级冷却+1%（耐力）。
 	var bonus_levels := maxi(level - 1, 0)
-	var early := mini(bonus_levels, EARLY_LEVEL_STEPS)
-	var caught_up := clampi(bonus_levels - EARLY_LEVEL_STEPS, 0, EARLY_LEVEL_STEPS)
-	var deferred := early - caught_up
 	var stats := {
-		"max_hp": BASE_HP + bonus_levels * LEVEL_HP_STEP - deferred * DEFERRED_HP,
-		"atk": 38 + bonus_levels * LEVEL_ATK_STEP - deferred * DEFERRED_ATK,
-		"def": 0, "crit": 0, "crit_dmg": 150,
-		"atk_speed": 1.0, "cdr": 0, "lifesteal": 0, "pen": 0,
+		"max_hp": BASE_HP,
+		"atk": 38 + bonus_levels * LEVEL_ATK_STEP,
+		"def": 0, "crit": 0, "crit_dmg": 150 + bonus_levels * LEVEL_CRIT_DMG_STEP,
+		"atk_speed": 1.0 + float(bonus_levels) * LEVEL_SPEED_STEP,
+		"cdr": floori(float(bonus_levels) / 2.0), "lifesteal": 0, "pen": 0,
 	}
 	# 步骤2：只计算身上三件装备。
 	for item: Dictionary in equipped.values():
@@ -240,18 +301,28 @@ static func get_talent_bonus(talent_id: String) -> Dictionary:
 	return {}
 
 
-## 1. 先计算装备和等级属性，清除上次天赋的影响。
-## 2. 叠加当前天赋，把攻速百分比转成倍数。
-static func calc_stats_with_talent(equipped: Dictionary, talent_id: String, level := 1) -> Dictionary:
-	# 步骤1：复用原有装备和等级计算。
+## 1. 先计算体能等级和装备属性。
+## 2. 叠加当前天赋加成。
+## 3. 叠加当前手里武器大类的熟练度加成（攻/速/暴）。
+static func calc_stats_with_talent(equipped: Dictionary, talent_id: String, level := 1,
+		weapon_mastery: Dictionary = {}) -> Dictionary:
+	# 步骤1：复用体能等级和装备计算。
 	var stats := calc_stats(equipped, level)
 	var bonus := get_talent_bonus(talent_id)
-	# 步骤2：只有攻速按倍数计算。
+	# 步骤2：叠加天赋加成，攻速按倍数累加。
 	for key in bonus:
 		if key == "atk_speed":
 			stats.atk_speed += float(bonus[key]) / 100.0
 		else:
 			stats[key] += int(bonus[key])
+	# 步骤3：叠加当前武器大类的熟练度档位加成。
+	var mv := get_mastery_view(equipped.get("weapon", {}), weapon_mastery)
+	if int(mv.atk_pct) > 0:
+		stats.atk = roundi(float(stats.atk) * (1.0 + float(mv.atk_pct) / 100.0))
+	if int(mv.atk_speed) > 0:
+		stats.atk_speed += float(mv.atk_speed) / 100.0
+	if int(mv.crit) > 0:
+		stats.crit += int(mv.crit)
 	return stats
 
 

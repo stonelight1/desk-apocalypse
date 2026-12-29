@@ -1,4 +1,4 @@
-[gd_resource type="SpriteFrames" load_steps=45 format=3]
+[gd_resource type="SpriteFrames" load_steps=43 format=3]
 
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_01.png" id="1_idle_01"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/idle/idle_02.png" id="2_idle_02"]
@@ -30,8 +30,6 @@
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_04.png" id="32_bd_04"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_05.png" id="33_bd_05"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_06.png" id="34_bd_06"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_07.png" id="35_bd_07"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_08.png" id="36_bd_08"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_01.png" id="37_tp_01"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_02.png" id="38_tp_02"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_03.png" id="39_tp_03"]
@@ -158,16 +156,10 @@ animations = [{
 }, {
 "duration": 1.0,
 "texture": ExtResource("34_bd_06")
-}, {
-"duration": 1.35,
-"texture": ExtResource("35_bd_07")
-}, {
-"duration": 1.0,
-"texture": ExtResource("36_bd_08")
 }],
 "loop": false,
 "name": &"bandage",
-"speed": 10.5
+"speed": 8.5
 }, {
 "frames": [{
 "duration": 1.0,

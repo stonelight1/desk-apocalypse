@@ -1,4 +1,4 @@
-[gd_resource type="SpriteFrames" load_steps=33 format=3]
+[gd_resource type="SpriteFrames" load_steps=31 format=3]
 
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/ShieldBreaker/walk_mastery/walk_01.png" id="1_walk_01"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/ShieldBreaker/walk_mastery/walk_02.png" id="2_walk_02"]
@@ -18,8 +18,6 @@
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_04.png" id="24_bd_04"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_05.png" id="25_bd_05"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_06.png" id="26_bd_06"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_07.png" id="27_bd_07"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/bandage/bandage_08.png" id="28_bd_08"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_01.png" id="29_tp_01"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_02.png" id="30_tp_02"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Characters/Player/GPT_Aligned/toss_pipe/toss_pipe_03.png" id="31_tp_03"]
@@ -134,16 +132,10 @@ animations = [{
 }, {
 "duration": 1.0,
 "texture": ExtResource("26_bd_06")
-}, {
-"duration": 1.0,
-"texture": ExtResource("27_bd_07")
-}, {
-"duration": 1.0,
-"texture": ExtResource("28_bd_08")
 }],
 "loop": false,
 "name": &"bandage",
-"speed": 10.0
+"speed": 8.5
 }, {
 "frames": [{
 "duration": 1.0,

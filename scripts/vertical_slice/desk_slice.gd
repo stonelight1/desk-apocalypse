@@ -31,13 +31,6 @@ const HEAVY_VISUAL_SCALE := 0.84
 # 后脚也走进画面后再扬尘。
 const ENTRY_STEP_X := 42.0
 const SUNSET_DIR := "res://UI/Assets/Environment/Stages/SunsetLayers/"
-const CAMP_DIR := "res://UI/Assets/Environment/Camp/"
-const RV_LV1_FILE := "rv_lv1_van.png"
-const RV_LV2_FILE := "rv_lv2_bus.png"
-const RV_LV1_SCALE := 0.42
-const RV_LV2_SCALE := 0.58
-const RV_GROUND_SINK := 4.0
-const PLAYER_STREET_X := 880.0
 const FLOCK_DURATION := 12.0
 const FLOCK_OFFSETS: Array[Vector2] = [Vector2.ZERO, Vector2(24, -10), Vector2(38, 9)]
 const PLAYER_SCALE := 0.39
@@ -184,12 +177,6 @@ var road_details := Node2D.new()
 var street_lamp: Node2D
 var skyline_sprite: Sprite2D
 var weather_system := WeatherSystem.new()
-var camp_root: Node2D
-var camp_rv: Sprite2D
-var camp_shadow: Node2D
-var camp_lights: Array[Node2D] = []
-var camp_active := false
-var camp_rv_level := 1
 var actor_weather_mat: ShaderMaterial
 var prop_rng := RandomNumberGenerator.new()
 var mist: Sprite2D
@@ -251,6 +238,7 @@ var bandages := 3
 var bandage_cd := 0.0
 var player_level := 1
 var player_exp := 0
+var weapon_mastery: Dictionary = {}
 var unlocked_blueprints: Array[String] = []
 var shield_retreated := false
 var shield_hint_cd := 0.0
@@ -285,7 +273,7 @@ func _ready() -> void:
 	# 步骤1：加载主角并搭好场景。
 	add_child(sound_bank)
 	_restore_progress()
-	stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level)
+	stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level, weapon_mastery)
 	player_hp = stats.max_hp
 	player_frames = load(PLAYER_FRAMES_PATH) as SpriteFrames
 	player_sb_frames = load(PLAYER_SB_FRAMES_PATH) as SpriteFrames
@@ -436,122 +424,7 @@ func _build_background() -> void:
 	actor_weather_mat.shader = actor_sh
 	weather_system.z_index = VIGNETTE_Z - 1
 	add_child(weather_system)
-	_build_camp()
 	_build_vignette()
-
-
-## 1. 创建默认隐藏的房车大本营节点，挂上与街区共用的天气着色器。
-## 2. 按当前房车等级加载贴图并布置遮阳棚暖灯光晕。
-func _build_camp() -> void:
-	# 步骤1：房车停在街区和路沿前面、主角身后。
-	camp_root = Node2D.new()
-	camp_root.visible = false
-	camp_root.z_index = 4
-	world_root.add_child(camp_root)
-
-	camp_shadow = Node2D.new()
-	camp_shadow.draw.connect(func() -> void:
-		var rx := 315.0 if camp_rv_level == 1 else 455.0
-		camp_shadow.draw_set_transform(Vector2(rx, GROUND_Y + 2.0), 0.0, Vector2(rx, 18.0))
-		camp_shadow.draw_circle(Vector2.ZERO, 1.0, Color(0.06, 0.04, 0.08, 0.46))
-	)
-	camp_root.add_child(camp_shadow)
-
-	camp_rv = Sprite2D.new()
-	camp_rv.centered = false
-	camp_rv.material = wall_weather_mat
-	camp_root.add_child(camp_rv)
-	_apply_rv_level()
-
-
-## 1. 按房车等级切换贴图、比例和贴地位置。
-## 2. 重新放置遮阳棚暖黄串灯光晕。
-## 3. 若当前就在营地，把主角移到新遮阳棚下。
-func _apply_rv_level() -> void:
-	# 步骤1：两版房车保持同样车身高度，Lv.2 车身更长。
-	if not is_instance_valid(camp_rv):
-		return
-	var is_lv2 := camp_rv_level >= 2
-	var file := RV_LV2_FILE if is_lv2 else RV_LV1_FILE
-	var sc := RV_LV2_SCALE if is_lv2 else RV_LV1_SCALE
-	var tex := _stage_texture(CAMP_DIR + file)
-	camp_rv.texture = tex
-	camp_rv.scale = Vector2.ONE * sc
-	var rv_x := 40.0 if is_lv2 else 52.0
-	var rv_y := GROUND_Y - tex.get_height() * sc + RV_GROUND_SINK
-	camp_rv.position = Vector2(rv_x, rv_y)
-	camp_shadow.position.x = rv_x
-	camp_shadow.queue_redraw()
-	# 步骤2：清理旧灯晕，沿新遮阳棚底边挂上暖黄光点。
-	for node in camp_lights:
-		if is_instance_valid(node):
-			node.queue_free()
-	camp_lights.clear()
-	var bulb_y := GROUND_Y - (168.0 if is_lv2 else 174.0)
-	var start_x := rv_x + (625.0 if is_lv2 else 430.0)
-	var count := 6 if is_lv2 else 4
-	var gap := 54.0 if is_lv2 else 56.0
-	for i in count:
-		var glow := _add_warm_light(camp_root, Vector2(start_x + i * gap, bulb_y),
-			Vector2(96, 86), Color(1.0, 0.72, 0.34, 0.24))
-		glow.z_index = 2
-		camp_lights.append(glow)
-	# 步骤3：停靠中切换车型时，同步调整主角站位。
-	if camp_active and is_instance_valid(player_node):
-		player_node.position.x = 815.0 if is_lv2 else 605.0
-
-
-## 1. 切换街道前进模式与房车大本营休息模式。
-## 2. 进营地时暂隐敌人、纸箱和路猫，主角站到遮阳棚下。
-## 3. 回街上时恢复原画面和站位，不丢失当前进度。
-func _toggle_camp() -> void:
-	# 步骤1：切换状态并同步左下角按钮文字。
-	camp_active = not camp_active
-	camp_root.visible = camp_active
-	hud.set_camp_state(camp_active)
-	# 步骤2：进营地时暂停战斗画面，让主角面向营地休息。
-	if camp_active:
-		if is_instance_valid(street_lamp):
-			street_lamp.hide()
-		if is_instance_valid(active_crate):
-			active_crate.hide()
-		if is_instance_valid(wall_cat):
-			wall_cat.hide()
-		for z in zombies:
-			if is_instance_valid(z.node):
-				(z.node as Node2D).hide()
-		if boss != null and is_instance_valid(boss):
-			boss.hide()
-		player_node.position.x = 815.0 if camp_rv_level >= 2 else 605.0
-		player_sprite.flip_h = false
-		player_sprite.play(&"idle")
-		var lv_name := "Lv.2 加长大巴房车" if camp_rv_level >= 2 else "Lv.1 露营面包车"
-		hud.show_banner("房车营地 · %s（C 返回，V 换车型）" % lv_name, 17)
-	else:
-		# 步骤3：回街上时恢复街道物件和敌人显示。
-		if is_instance_valid(street_lamp):
-			street_lamp.show()
-		if is_instance_valid(active_crate) and boss == null:
-			active_crate.show()
-		for z in zombies:
-			if is_instance_valid(z.node):
-				(z.node as Node2D).show()
-		if boss != null and is_instance_valid(boss):
-			boss.show()
-		player_node.position.x = PLAYER_STREET_X
-		_play_player_walk()
-		hud.show_banner("回到街道，继续出发", 17)
-
-
-## 1. 在房车营地内切换 Lv.1 露营面包车与 Lv.2 加长大巴房车。
-func _cycle_rv_level() -> void:
-	# 步骤1：只在营地模式生效，方便预览升级前后造型。
-	if not camp_active:
-		return
-	camp_rv_level = 2 if camp_rv_level == 1 else 1
-	_apply_rv_level()
-	var lv_name := "Lv.2 加长大巴房车" if camp_rv_level >= 2 else "Lv.1 露营面包车"
-	hud.show_banner("已切换 · %s" % lv_name, 17)
 
 
 ## 1. 用矩形覆盖场景，鼠标操作交给下层。
@@ -1063,12 +936,6 @@ func _update_sky(delta: float) -> void:
 			if actor_weather_mat != null:
 				actor_weather_mat.set_shader_parameter("snow_amount", float(surf["snow"]))
 				actor_weather_mat.set_shader_parameter("wet_amount", float(surf["wet"]))
-	if is_instance_valid(camp_rv):
-		camp_rv.modulate = weather_system.get_wall_modulate()
-		var rv_glow_alpha := lerpf(0.32, 1.0, lamp_power)
-		for glow in camp_lights:
-			if is_instance_valid(glow):
-				glow.modulate.a = rv_glow_alpha * (0.94 + 0.06 * sin(sky_time * 1.9))
 	_update_lamp_moths()
 	_update_alarm()
 	_update_leaves(delta)
@@ -1428,7 +1295,6 @@ func _build_hud() -> void:
 	add_child(hud)
 	hud.setup(CHAPTER_TITLES, CHAPTER_NEEDS, BANDAGE_ICON_TEX, _toggle_pin, _toggle_borderless)
 	hud.set_audio_callbacks(sound_bank.play.bind("ui_click", -8.0, 0.04), _toggle_mute)
-	hud.set_camp_callback(_toggle_camp)
 	hud.set_player_screen_pos(player_node.get_global_transform_with_canvas().origin)
 	hud.set_skill_focus(floori(skill_system.focus), int(SkillSystem.MAX_FOCUS))
 	_sync_build_hud()
@@ -1443,6 +1309,7 @@ func _sync_build_hud() -> void:
 	# 步骤1：使用同一份战斗属性刷新各张卡片。
 	_refresh_hud()
 	hud.set_equipment_state(equipped, bag, stats, _equip_item)
+	hud.set_weapon_mastery(weapon_mastery)
 	hud.set_progression_state(player_level, player_exp, EquipSystem.exp_for_level(player_level),
 		unlocked_blueprints, _salvage_item, _craft_blueprint)
 	hud.set_talent_state(talent_id, TALENTS, _select_talent)
@@ -1510,14 +1377,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.show_banner("季节 · %s（%s）" % [sname, WeatherSystem.WEATHER_NAMES[weather_system.weather]], 17)
 			get_viewport().set_input_as_handled()
 			return
-		elif event.keycode == KEY_C:
-			_toggle_camp()
-			get_viewport().set_input_as_handled()
-			return
-		elif event.keycode == KEY_V and camp_active:
-			_cycle_rv_level()
-			get_viewport().set_input_as_handled()
-			return
 	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
 	# 统计牌只显示提示，按住它也能拖动窗口。
@@ -1548,10 +1407,6 @@ func _process(delta: float) -> void:
 		world_root.position = Vector2.ZERO
 	hud.set_player_screen_pos(player_node.get_global_transform_with_canvas().origin)
 	_update_watch(delta)
-	if camp_active:
-		if player_sprite.animation != &"idle":
-			player_sprite.play(&"idle")
-		return
 
 	# 步骤1.1：只恢复命中时暂停的动作。
 	if hitstop_timer > 0.0:
@@ -1758,9 +1613,10 @@ func _resolve_player_attack() -> void:
 			_damage_zombie(z, damage, critical)
 			dealt += before - int(z.hp)
 			focus_gain += SkillSystem.FOCUS_ON_CRIT if critical else SkillSystem.FOCUS_ON_HIT
-	# 步骤1.1：命中才画刀光，多目标只画一次。
+	# 步骤1.1：命中才画刀光，多目标只画一次，并累积当前武器大类熟练度。
 	if focus_gain > 0.0:
 		_spawn_swing_arc(false)
+		_gain_weapon_mastery(2 if boss != null and dealt > 0 else 1)
 		if skill_system.recover_focus(focus_gain):
 			hud.set_skills_state(skill_system.get_view(float(stats.cdr)))
 	# 步骤2：挡掉的伤害和溢出伤害都不吸血。
@@ -2793,6 +2649,36 @@ func _spawn_level_glow() -> void:
 	tw.chain().tween_callback(glow.queue_free)
 
 
+## 1. 为当前武器大类累积命中次数。
+## 2. 突破熟练度档位时重算属性、飘字并弹出提示。
+func _gain_weapon_mastery(amount: int) -> void:
+	# 步骤1：按当前手里武器归属的大类累加命中次数。
+	if amount <= 0:
+		return
+	var weapon: Dictionary = equipped.get("weapon", {})
+	var cls := EquipSystem.get_weapon_class(weapon)
+	var before_hits := maxi(0, int(weapon_mastery.get(cls, 0)))
+	var old_tier := EquipSystem.get_mastery_tier(before_hits)
+	var after_hits := before_hits + amount
+	weapon_mastery[cls] = after_hits
+	var new_tier := EquipSystem.get_mastery_tier(after_hits)
+	# 步骤2：跨档时立刻生效新加成，没跨档只静默同步进度。
+	if new_tier > old_tier:
+		stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level, weapon_mastery)
+		var mv := EquipSystem.get_mastery_view(weapon, weapon_mastery)
+		_sync_build_hud()
+		sound_bank.play("loot", -4.5, 0.03)
+		_spawn_player_sparks(PlayerSpark.LEVEL_UP)
+		_spawn_float_text(player_node.position + Vector2(0, -255),
+			"%s · %s！" % [String(mv.class_name), String(mv.tier_name)], Color("#ffe38a"), 20, 1.3)
+		hud.show_banner("熟练度提升 · %s达到「%s」（攻+%d%% 速+%d%% 暴+%d%%）" % [
+			String(mv.class_name), String(mv.tier_name), int(mv.atk_pct), int(mv.atk_speed), int(mv.crit),
+		], 16)
+		_save_progress()
+	else:
+		hud.set_weapon_mastery(weapon_mastery)
+
+
 ## 1. 累加经验，满额时连续升级。
 ## 2. 只补上本次升级增加的生命上限。
 ## 2.1 显示光晕和最终等级，通关时共用庆祝星光。
@@ -2807,14 +2693,14 @@ func _gain_exp(amount: int, celebrating := false) -> void:
 	# 步骤2：连升多级也按总差额补血。
 	if leveled:
 		var old_max := int(stats.max_hp)
-		stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level)
+		stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level, weapon_mastery)
 		player_hp = mini(player_hp + int(stats.max_hp) - old_max, int(stats.max_hp))
 		# 步骤2.1：同时通关时只撒一圈金星。
 		sound_bank.play("loot", -3.5, 0.02)
 		_spawn_level_glow()
 		if not celebrating:
 			_spawn_player_sparks(PlayerSpark.LEVEL_UP)
-		_spawn_float_text(player_node.position + Vector2(0, -235), "升级！Lv.%d" % player_level, Color("#ffe38a"), 22, 1.2)
+		_spawn_float_text(player_node.position + Vector2(0, -235), "体能 Lv.%d" % player_level, Color("#ffe38a"), 22, 1.2)
 		_sync_build_hud()
 
 
@@ -2922,7 +2808,7 @@ func _sync_weapon_frames(play_swap: bool) -> void:
 ## 2. 立即刷新卡片并保存进度。
 func _apply_build_changes(play_swap := false) -> void:
 	# 步骤1：提高生命上限时不额外回血。
-	stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level)
+	stats = EquipSystem.calc_stats_with_talent(equipped, talent_id, player_level, weapon_mastery)
 	player_hp = mini(player_hp, stats.max_hp)
 	# 步骤1.1：保留命中帧，避免技能扣了专注却落空。
 	if player_attacking or player_skill_anim:
@@ -2968,6 +2854,7 @@ func _restore_progress() -> void:
 	data.get_or_add("bandages", 3)
 	data.get_or_add("player_level", 1)
 	data.get_or_add("player_exp", 0)
+	data.get_or_add("weapon_mastery", {})
 	for key in ["kills", "chapter_idx", "chapter_progress", "boss_defeated_count", "boss_kill_offset",
 			"mini_boss_defeated_count", "mini_boss_kill_offset", "parts", "bandages", "player_level", "player_exp"]:
 		var value: Variant = data.get(key)
@@ -2987,6 +2874,12 @@ func _restore_progress() -> void:
 	bandages = clampi(int(data.bandages), 0, MAX_BANDAGES)
 	player_level = maxi(1, int(data.player_level))
 	player_exp = maxi(0, int(data.player_exp))
+	weapon_mastery = {}
+	if data.weapon_mastery is Dictionary:
+		for k in data.weapon_mastery:
+			var cls_key := String(k)
+			if EquipSystem.WEAPON_CLASSES.has(cls_key):
+				weapon_mastery[cls_key] = maxi(0, int(data.weapon_mastery[k]))
 	unlocked_blueprints.clear()
 	var saved_bps: Variant = data.get("unlocked_blueprints", [])
 	if saved_bps is Array:
@@ -3031,6 +2924,7 @@ func _save_progress() -> void:
 	# 步骤1.1：档案只存编号，故事从档案表读取。
 	data.merge({
 		"parts": parts, "bandages": bandages, "player_level": player_level, "player_exp": player_exp,
+		"weapon_mastery": weapon_mastery,
 		"unlocked_blueprints": unlocked_blueprints,
 		"kills": kills, "chapter_idx": chapter_idx,
 		"boss_defeated_count": boss_defeated_count, "boss_kill_offset": boss_kill_offset,

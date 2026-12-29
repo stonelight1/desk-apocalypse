@@ -110,10 +110,8 @@ var _windows := HBoxContainer.new()
 var _pin: Button
 var _border: Button
 var _mute: Button
-var _camp: Button
 var _on_ui_click := Callable()
 var _on_toggle_mute := Callable()
-var _on_toggle_camp := Callable()
 var _in_corner := false
 var _window_fade: Tween
 var _popup := Panel.new()
@@ -139,6 +137,7 @@ var _on_craft := Callable()
 var _player_level := 1
 var _player_exp := 0
 var _player_exp_need := 35
+var _weapon_mastery: Dictionary = {}
 var _parts_count := 0
 var _blueprint_progress: Label
 var _blueprints: Array = []
@@ -227,9 +226,7 @@ func setup(titles: Array, needs: Array, icon: Texture2D, pin: Callable, border: 
 	_pin = _window_button("置顶", pin, 68)
 	_border = _window_button("桌边透明", border, 92)
 	_mute = _window_button("音效", _click_mute, 68)
-	_camp = _window_button("房车", _click_camp, 68)
 	_set_mute_state(false)
-	set_camp_state(false)
 	# 胶囊留在台沿内，避开入场的鞋底和箱子。
 	_windows.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 7)
 	_windows.position.x = 16.0
@@ -965,6 +962,14 @@ func set_progression_state(level: int, exp_now: int, exp_need: int, blueprints: 
 		_render()
 
 
+## 1. 更新各武器大类的熟练度记录，正在看装备页时同步刷新。
+func set_weapon_mastery(mastery: Dictionary) -> void:
+	# 步骤1：保留副本用于武器卡片和悬停提示展示。
+	_weapon_mastery = mastery.duplicate()
+	if _tab == "装备":
+		_render()
+
+
 ## 1. 保存天赋列表、当前选择和切换回调。
 ## 2. 切换路线后，只让新选中的卡片轻弹。
 func set_talent_state(current_id: String, talents: Array, on_select_cb: Callable) -> void:
@@ -1082,31 +1087,6 @@ func set_audio_callbacks(on_click: Callable, on_toggle_mute: Callable) -> void:
 	# 步骤1：由主场景统一管理声音播放。
 	_on_ui_click = on_click
 	_on_toggle_mute = on_toggle_mute
-
-
-## 1. 绑定房车大本营切换按钮。
-func set_camp_callback(on_toggle_camp: Callable) -> void:
-	# 步骤1：点击时交给主场景切换街道与房车营地。
-	_on_toggle_camp = on_toggle_camp
-
-
-## 1. 同步房车大本营按钮文字、提示和亮边。
-func set_camp_state(in_camp: bool) -> void:
-	# 步骤1：在营地里显示“回街上”并高亮胶囊。
-	if _camp == null:
-		return
-	_camp.text = "回街上" if in_camp else "房车"
-	_camp.tooltip_text = "回到街道继续前进（C）" if in_camp else "停靠房车大本营休息（C，营地内 V 换车型）"
-	_style_window_button(_camp, in_camp)
-
-
-## 1. 点击房车按钮时播音效并通知主场景切换。
-func _click_camp() -> void:
-	# 步骤1：按钮可用时才触发回调。
-	if _on_ui_click.is_valid():
-		_on_ui_click.call()
-	if _on_toggle_camp.is_valid():
-		_on_toggle_camp.call()
 
 
 ## 1. 同步静音文字、快捷键提示和边色。
@@ -1276,8 +1256,10 @@ func _render_equipment() -> void:
 		_worn_card(y, slot, _equipped[slot])
 		y += 69
 	_label(_page, Rect2(0, 239, 80, 22), "实时属性", 16, INK, false, TextRole.TITLE)
-	var lv_text := "Lv.%d  经验 %d/%d" % [_player_level, _player_exp, _player_exp_need]
-	_fixed_label(_page, Rect2(84, 239, 186, 22), lv_text, 14, ACCENT, true, TextRole.NUMBER)
+	var lv_text := "体能 Lv.%d  %d/%d" % [_player_level, _player_exp, _player_exp_need]
+	var lv_lbl := _fixed_label(_page, Rect2(84, 239, 186, 22), lv_text, 14, ACCENT, true, TextRole.NUMBER)
+	lv_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	lv_lbl.tooltip_text = "体能 Lv.%d\n升级提升：爆发(攻击/暴伤)、速度(攻速)、耐力(冷却)\n生命上限来自防具、饰品与生存天赋" % _player_level
 	var values := [
 		["生命", "%d" % _stats.max_hp], ["攻击", "%d" % _stats.atk], ["防御", "%d" % _stats.def],
 		["暴击", "%d%%" % _stats.crit], ["暴伤", "%d%%" % _stats.crit_dmg], ["攻速", "%.2fx" % _stats.atk_speed],
@@ -1354,11 +1336,21 @@ func _worn_card(y: int, slot: String, item: Dictionary) -> void:
 	_item_icon(card, Vector2(7, 7), item, 50)
 	_fixed_label(card, Rect2(65, 3, 110, 21), item.name, 16, BODY_INK)
 	var caption: String = "%s · %s" % [slot_name, EquipSystem.QUALITIES[item.quality]]
-	_label(card, Rect2(178, 3, 85, 21), caption, 13, SOFT_INK, true)
+	var mv := {}
+	if slot == "weapon":
+		mv = EquipSystem.get_mastery_view(item, _weapon_mastery)
+		caption = "%s · %s" % [String(mv.class_name).replace("类", ""), String(mv.tier_name)]
+	_label(card, Rect2(174, 3, 92, 21), caption, 13, SOFT_INK, true)
 	var summary := _item_summary(item)
 	_fixed_label(card, Rect2(65, 23, 198, 37), summary, 13, BODY_INK)
 	# 步骤3：悬停文字不受卡片宽度限制。
 	card.tooltip_text = "%s · %s\n%s" % [item.name, EquipSystem.QUALITIES[item.quality], summary]
+	if slot == "weapon" and not mv.is_empty():
+		var prog := "已满阶" if bool(mv.is_max) else "%d/%d" % [int(mv.hits), int(mv.next_hits)]
+		card.tooltip_text += "\n%s熟练度：%s（%s）\n熟练加成：攻击+%d%%  攻速+%d%%  暴击+%d%%" % [
+			String(mv.class_name), String(mv.tier_name), prog,
+			int(mv.atk_pct), int(mv.atk_speed), int(mv.crit),
+		]
 	if bool(item.get("anti_shield", false)):
 		card.tooltip_text += "\n特性：可击碎铁链路障盾卫护盾"
 
