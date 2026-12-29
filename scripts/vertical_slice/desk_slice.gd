@@ -8,6 +8,7 @@ const EquipSystem := preload("res://scripts/vertical_slice/equip_system.gd")
 const SkillSystem := preload("res://scripts/vertical_slice/skill_system.gd")
 const BossSystem := preload("res://scripts/vertical_slice/boss_system.gd")
 const ArchiveSystem := preload("res://scripts/vertical_slice/archive_system.gd")
+const WeatherSystem := preload("res://scripts/vertical_slice/weather_system.gd")
 const SoundBank := preload("res://scripts/vertical_slice/sound_bank.gd")
 const TALENTS := EquipSystem.TALENTS
 const PIPE_FLIGHT_TIME := 0.78
@@ -170,6 +171,9 @@ var prop_textures: Array[Texture2D] = []
 var roadside_props: Array[Sprite2D] = []
 var road_details := Node2D.new()
 var street_lamp: Node2D
+var skyline_sprite: Sprite2D
+var weather_system := WeatherSystem.new()
+var actor_weather_mat: ShaderMaterial
 var prop_rng := RandomNumberGenerator.new()
 var mist: Sprite2D
 var flock: Node2D
@@ -345,6 +349,7 @@ func _build_background() -> void:
 	skyline.position = (VIEW_SIZE - skyline.texture.get_size() * skyline.scale) * 0.5
 	skyline.position.y -= SKY_LIFT
 	skyline.z_index = -102
+	skyline_sprite = skyline
 	sky_layer.add_child(skyline)
 	_build_sky(skyline)
 
@@ -352,8 +357,24 @@ func _build_background() -> void:
 	var contrast := Shader.new()
 	contrast.code = """
 		shader_type canvas_item;
+		uniform float snow_amount : hint_range(0.0, 1.0) = 0.0;
+		uniform float wet_amount : hint_range(0.0, 1.0) = 0.0;
+		uniform float ember_amount : hint_range(0.0, 1.0) = 0.0;
 		void fragment() {
-			COLOR.rgb = max((COLOR.rgb - 0.28) * 1.10 + 0.28, vec3(0.0));
+			vec3 col = max((COLOR.rgb - 0.28) * 1.10 + 0.28, vec3(0.0));
+			float a1 = texture(TEXTURE, UV - vec2(0.0, 10.0 * TEXTURE_PIXEL_SIZE.y)).a;
+			float a2 = texture(TEXTURE, UV - vec2(0.0, 22.0 * TEXTURE_PIXEL_SIZE.y)).a;
+			float top_edge = clamp((1.0 - a1) * 0.78 + (1.0 - a2) * 0.52, 0.0, 1.0);
+			float grit = fract(sin(dot(floor(UV * 360.0), vec2(12.9898, 78.233))) * 43758.5453);
+			float snow_mask = smoothstep(0.22, 0.66, top_edge + (grit - 0.5) * 0.22) * snow_amount;
+			// 雨天湿润：压暗吸水的墙砖与金属，并在朝上边缘泛冷湿微光
+			col = mix(col, col * vec3(0.74, 0.78, 0.88), wet_amount * 0.66);
+			col += vec3(0.18, 0.23, 0.32) * top_edge * wet_amount * 0.62;
+			// 大火余烬：底部泛出暖红火光与微弱烟熏感
+			col += vec3(0.22, 0.07, 0.02) * ember_amount * smoothstep(0.45, 0.95, UV.y);
+			// 冬季/飘雪：砖墙顶、锈车顶、油桶盖盖上厚实自然积雪
+			col = mix(col, vec3(0.91, 0.95, 1.0), snow_mask * 0.94);
+			COLOR.rgb = col;
 		}
 	"""
 	var street_ink := ShaderMaterial.new()
@@ -372,6 +393,33 @@ func _build_background() -> void:
 	world_root.add_child(road)
 	_build_roadside_props()
 	_build_street_lamp()
+	weather_system.setup(GROUND_Y)
+	var actor_sh := Shader.new()
+	actor_sh.code = """
+		shader_type canvas_item;
+		uniform float snow_amount : hint_range(0.0, 1.0) = 0.0;
+		uniform float wet_amount : hint_range(0.0, 1.0) = 0.0;
+		void fragment() {
+			vec4 c = COLOR;
+			// 检测角色头盔、肩膀、背包和丧尸帽子顶部的朝上边缘
+			float up1 = texture(TEXTURE, UV - vec2(0.0, 9.0 * TEXTURE_PIXEL_SIZE.y)).a;
+			float up2 = texture(TEXTURE, UV - vec2(0.0, 19.0 * TEXTURE_PIXEL_SIZE.y)).a;
+			float top_cap = clamp((1.0 - up1) * 0.78 + (1.0 - up2) * 0.48, 0.0, 1.0);
+			// 只落在头顶、肩膀、背包等上半身朝上处，不糊靴子
+			float upper_mask = 1.0 - smoothstep(0.72, 0.90, UV.y);
+			float snow_cap = smoothstep(0.26, 0.68, top_cap) * upper_mask * snow_amount;
+			// 下雨淋湿：角色略微压暗并沿头盔/肩膀顶泛出冷湿高光
+			c.rgb = mix(c.rgb, c.rgb * vec3(0.84, 0.88, 0.96), wet_amount * 0.42);
+			c.rgb += vec3(0.24, 0.30, 0.40) * top_cap * upper_mask * wet_amount * 0.68;
+			// 下雪落雪：头盔、帽子和肩膀顶自然落一层轻雪，不糊住五官和墨线
+			c.rgb = mix(c.rgb, vec3(0.94, 0.97, 1.0), snow_cap * 0.86);
+			COLOR = c;
+		}
+	"""
+	actor_weather_mat = ShaderMaterial.new()
+	actor_weather_mat.shader = actor_sh
+	weather_system.z_index = VIGNETTE_Z - 1
+	add_child(weather_system)
 	_build_vignette()
 
 
@@ -815,7 +863,11 @@ func _update_leaves(delta: float) -> void:
 		next_gust = sky_time + event_rng.randf_range(5, 10)
 	var gust := 46.0 * sin(PI * clampf((sky_time - gust_start) / 2.0, 0, 1))
 	# 步骤2：左右越界绕回，落到底部从上方重生。
+	var show_leaf := weather_system.weather != WeatherSystem.Weather.SNOW and weather_system.weather != WeatherSystem.Weather.HAIL
 	for leaf in leaves:
+		leaf.visible = show_leaf
+		if not show_leaf:
+			continue
 		var wave := leaf.phase + sky_time * leaf.frequency
 		leaf.position += leaf.velocity * delta
 		leaf.position.x += (leaf.amplitude * leaf.frequency * cos(wave) - gust) * delta
@@ -834,7 +886,22 @@ func _update_leaves(delta: float) -> void:
 func _update_sky(delta: float) -> void:
 	# 步骤1：慢呼吸里叠一点电流起伏。
 	sky_time += delta
-	lamp_light.modulate.a = 0.93 + 0.055 * sin(sky_time * 1.7) + 0.014 * sin(sky_time * 16.3)
+	var lamp_power := weather_system.get_lamp_intensity()
+	lamp_light.visible = lamp_power > 0.01
+	lamp_light.modulate.a = (0.93 + 0.055 * sin(sky_time * 1.7) + 0.014 * sin(sky_time * 16.3)) * lamp_power
+	if is_instance_valid(skyline_sprite):
+		skyline_sprite.modulate = weather_system.get_sky_modulate()
+	if is_instance_valid(wall):
+		wall.modulate = weather_system.get_wall_modulate()
+		var wall_mat := wall.material as ShaderMaterial
+		if wall_mat != null:
+			var surf := weather_system.get_surface_state()
+			wall_mat.set_shader_parameter("snow_amount", float(surf["snow"]))
+			wall_mat.set_shader_parameter("wet_amount", float(surf["wet"]))
+			wall_mat.set_shader_parameter("ember_amount", float(surf["ember"]))
+			if actor_weather_mat != null:
+				actor_weather_mat.set_shader_parameter("snow_amount", float(surf["snow"]))
+				actor_weather_mat.set_shader_parameter("wet_amount", float(surf["wet"]))
 	_update_lamp_moths()
 	_update_alarm()
 	_update_leaves(delta)
@@ -1091,6 +1158,7 @@ func _build_player() -> void:
 	# 原图 680x512、脚底 y=464，中心 y=256，向上偏移 208 让鞋底精确落地面。
 	player_sprite.offset = Vector2(0.0, -208.0)
 	player_sprite.scale = Vector2.ONE * PLAYER_SCALE
+	player_sprite.material = actor_weather_mat
 	player_sprite.flip_h = false
 	player_node.add_child(player_sprite)
 	player_sprite.animation_finished.connect(_on_player_anim_finished)
@@ -1244,6 +1312,7 @@ func _set_desktop_mode(enabled: bool) -> void:
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_TRANSPARENT, enabled, window.get_window_id())
 	# 步骤3：新出现的归鸟也随天空一起隐藏。
 	sky_layer.visible = not enabled
+	weather_system.set_desktop_transparent(enabled)
 	vignette.visible = not enabled
 	hud.set_window_state(window.always_on_top, enabled)
 	print("窗口模式：%s，置顶：%s" % ["桌边透明" if enabled else "暗景窗口", window.always_on_top])
@@ -1257,6 +1326,22 @@ func _toggle_mute() -> bool:
 ## 2. 点中猫就互动，其余空白处可拖动无边框窗口。
 func _unhandled_input(event: InputEvent) -> void:
 	# 步骤1：系统拖窗期间的移动和松手不触发互动。
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_W:
+			var wname := weather_system.cycle_weather()
+			hud.show_banner("天气 · %s（%s）" % [wname, WeatherSystem.SEASON_NAMES[weather_system.season]], 17)
+			get_viewport().set_input_as_handled()
+			return
+		elif event.keycode == KEY_T:
+			var tname := weather_system.cycle_time_preset()
+			hud.show_banner("时段 · %s" % tname, 17)
+			get_viewport().set_input_as_handled()
+			return
+		elif event.keycode == KEY_S:
+			var sname := weather_system.cycle_season()
+			hud.show_banner("季节 · %s（%s）" % [sname, WeatherSystem.WEATHER_NAMES[weather_system.weather]], 17)
+			get_viewport().set_input_as_handled()
+			return
 	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
 	# 统计牌只显示提示，按住它也能拖动窗口。
@@ -2156,6 +2241,7 @@ func _spawn_zombie(start_x: float) -> void:
 	next_zombie_index = (next_zombie_index + 1) % ZOMBIE_FRAMES.size()
 	sp.offset = Vector2(0.0, -208.0)
 	sp.scale = base_scale
+	sp.material = actor_weather_mat
 	sp.flip_h = player_node.position.x < start_x
 	node.add_child(sp)
 	sp.play(&"walk")
