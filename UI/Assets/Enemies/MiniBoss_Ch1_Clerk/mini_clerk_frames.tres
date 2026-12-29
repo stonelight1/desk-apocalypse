@@ -6,16 +6,12 @@
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/walk/walk_04.png" id="4_w04"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/walk/walk_05.png" id="5_w05"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/walk/walk_06.png" id="6_w06"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/walk/walk_07.png" id="7_w07"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/walk/walk_08.png" id="8_w08"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_01.png" id="9_a01"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_02.png" id="10_a02"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_03.png" id="11_a03"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_04.png" id="12_a04"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_05.png" id="13_a05"]
 [ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_06.png" id="14_a06"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_07.png" id="15_a07"]
-[ext_resource type="Texture2D" path="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_08.png" id="16_a08"]
 
 [resource]
 animations = [{
@@ -37,12 +33,6 @@ animations = [{
 }, {
 "duration": 1.0,
 "texture": ExtResource("6_w06")
-}, {
-"duration": 1.0,
-"texture": ExtResource("7_w07")
-}, {
-"duration": 1.0,
-"texture": ExtResource("8_w08")
 }],
 "loop": true,
 "name": &"walk",
@@ -66,12 +56,6 @@ animations = [{
 }, {
 "duration": 1.0,
 "texture": ExtResource("14_a06")
-}, {
-"duration": 0.95,
-"texture": ExtResource("15_a07")
-}, {
-"duration": 1.0,
-"texture": ExtResource("16_a08")
 }],
 "loop": false,
 "name": &"attack",

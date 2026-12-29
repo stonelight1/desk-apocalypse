@@ -21,6 +21,9 @@ const SKY_LIFT := 32.0
 # 原图从第 540 行开始露出旧路沿。
 const WALL_FOOT_Y := 540.0
 const WALL_SCALE := 0.82
+const STORE_BLOCK_SCALE := 0.56
+const STORE_BLOCK_GROUND_SINK := 3.0
+const STREET_BLOCK_OVERLAP := 16.0
 const LAMP_SCALE := 0.75
 # 只压低预警圈，横向攻击距离保持原样。
 const WARNING_SCALE_Y := 0.58
@@ -28,6 +31,13 @@ const HEAVY_VISUAL_SCALE := 0.84
 # 后脚也走进画面后再扬尘。
 const ENTRY_STEP_X := 42.0
 const SUNSET_DIR := "res://UI/Assets/Environment/Stages/SunsetLayers/"
+const CAMP_DIR := "res://UI/Assets/Environment/Camp/"
+const RV_LV1_FILE := "rv_lv1_van.png"
+const RV_LV2_FILE := "rv_lv2_bus.png"
+const RV_LV1_SCALE := 0.42
+const RV_LV2_SCALE := 0.58
+const RV_GROUND_SINK := 4.0
+const PLAYER_STREET_X := 880.0
 const FLOCK_DURATION := 12.0
 const FLOCK_OFFSETS: Array[Vector2] = [Vector2.ZERO, Vector2(24, -10), Vector2(38, 9)]
 const PLAYER_SCALE := 0.39
@@ -58,7 +68,7 @@ const CHAPTER_TITLES := [
 ]
 const PLAYER_ATTACK_RANGE := 142.0
 const PLAYER_ATTACK_COOLDOWN := 0.25
-const SHIELD_REACH_BONUS := 61.0
+const SHIELD_REACH_BONUS := 26.0
 enum Strike { NORMAL, HEAVY, THROW }
 enum PlayerSpark { LEVEL_UP, BANDAGE, CHAPTER_CLEAR }
 enum Impact { BAT, AXE, PIPE, BLOCK, BREAK_SHIELD, PROJECTILE }
@@ -161,9 +171,10 @@ var world_root: Node2D
 var sky_layer := Node2D.new()
 var vignette := ColorRect.new()
 var pinned_before_transparency := false
-var wall: Sprite2D
+var wall_ribbon: Node2D
 var road: Sprite2D
-var wall_sample_x: float
+var wall_weather_mat: ShaderMaterial
+var street_blocks: Array[Dictionary] = []
 var road_sample_x: float
 # 保留旧场景的道具字段，不再生成前景杂物。
 var props: Array[Dictionary] = []
@@ -173,6 +184,12 @@ var road_details := Node2D.new()
 var street_lamp: Node2D
 var skyline_sprite: Sprite2D
 var weather_system := WeatherSystem.new()
+var camp_root: Node2D
+var camp_rv: Sprite2D
+var camp_shadow: Node2D
+var camp_lights: Array[Node2D] = []
+var camp_active := false
+var camp_rv_level := 1
 var actor_weather_mat: ShaderMaterial
 var prop_rng := RandomNumberGenerator.new()
 var mist: Sprite2D
@@ -362,8 +379,10 @@ func _build_background() -> void:
 		uniform float ember_amount : hint_range(0.0, 1.0) = 0.0;
 		void fragment() {
 			vec3 col = max((COLOR.rgb - 0.28) * 1.10 + 0.28, vec3(0.0));
-			float a1 = texture(TEXTURE, UV - vec2(0.0, 10.0 * TEXTURE_PIXEL_SIZE.y)).a;
-			float a2 = texture(TEXTURE, UV - vec2(0.0, 22.0 * TEXTURE_PIXEL_SIZE.y)).a;
+			vec2 uv1 = UV - vec2(0.0, 10.0 * TEXTURE_PIXEL_SIZE.y);
+			vec2 uv2 = UV - vec2(0.0, 22.0 * TEXTURE_PIXEL_SIZE.y);
+			float a1 = uv1.y < 0.0 ? 0.0 : texture(TEXTURE, uv1).a;
+			float a2 = uv2.y < 0.0 ? 0.0 : texture(TEXTURE, uv2).a;
 			float top_edge = clamp((1.0 - a1) * 0.78 + (1.0 - a2) * 0.52, 0.0, 1.0);
 			float grit = fract(sin(dot(floor(UV * 360.0), vec2(12.9898, 78.233))) * 43758.5453);
 			float snow_mask = smoothstep(0.22, 0.66, top_edge + (grit - 0.5) * 0.22) * snow_amount;
@@ -379,11 +398,8 @@ func _build_background() -> void:
 	"""
 	var street_ink := ShaderMaterial.new()
 	street_ink.shader = contrast
-	wall = _make_band("layer2_wall.png", Vector2.ONE * WALL_SCALE, GROUND_Y - WALL_FOOT_Y * WALL_SCALE, -100)
-	wall.region_rect.size.y = WALL_FOOT_Y
-	wall.modulate = Color(0.76, 0.70, 0.75, 0.98)
-	wall.material = street_ink
-	wall_sample_x = wall.region_rect.position.x
+	wall_weather_mat = street_ink
+	_build_street_blocks()
 
 	# 步骤3：台沿比窗口多铺一圈，震屏时不露底。
 	road = Sprite2D.new()
@@ -420,7 +436,122 @@ func _build_background() -> void:
 	actor_weather_mat.shader = actor_sh
 	weather_system.z_index = VIGNETTE_Z - 1
 	add_child(weather_system)
+	_build_camp()
 	_build_vignette()
+
+
+## 1. 创建默认隐藏的房车大本营节点，挂上与街区共用的天气着色器。
+## 2. 按当前房车等级加载贴图并布置遮阳棚暖灯光晕。
+func _build_camp() -> void:
+	# 步骤1：房车停在街区和路沿前面、主角身后。
+	camp_root = Node2D.new()
+	camp_root.visible = false
+	camp_root.z_index = 4
+	world_root.add_child(camp_root)
+
+	camp_shadow = Node2D.new()
+	camp_shadow.draw.connect(func() -> void:
+		var rx := 315.0 if camp_rv_level == 1 else 455.0
+		camp_shadow.draw_set_transform(Vector2(rx, GROUND_Y + 2.0), 0.0, Vector2(rx, 18.0))
+		camp_shadow.draw_circle(Vector2.ZERO, 1.0, Color(0.06, 0.04, 0.08, 0.46))
+	)
+	camp_root.add_child(camp_shadow)
+
+	camp_rv = Sprite2D.new()
+	camp_rv.centered = false
+	camp_rv.material = wall_weather_mat
+	camp_root.add_child(camp_rv)
+	_apply_rv_level()
+
+
+## 1. 按房车等级切换贴图、比例和贴地位置。
+## 2. 重新放置遮阳棚暖黄串灯光晕。
+## 3. 若当前就在营地，把主角移到新遮阳棚下。
+func _apply_rv_level() -> void:
+	# 步骤1：两版房车保持同样车身高度，Lv.2 车身更长。
+	if not is_instance_valid(camp_rv):
+		return
+	var is_lv2 := camp_rv_level >= 2
+	var file := RV_LV2_FILE if is_lv2 else RV_LV1_FILE
+	var sc := RV_LV2_SCALE if is_lv2 else RV_LV1_SCALE
+	var tex := _stage_texture(CAMP_DIR + file)
+	camp_rv.texture = tex
+	camp_rv.scale = Vector2.ONE * sc
+	var rv_x := 40.0 if is_lv2 else 52.0
+	var rv_y := GROUND_Y - tex.get_height() * sc + RV_GROUND_SINK
+	camp_rv.position = Vector2(rv_x, rv_y)
+	camp_shadow.position.x = rv_x
+	camp_shadow.queue_redraw()
+	# 步骤2：清理旧灯晕，沿新遮阳棚底边挂上暖黄光点。
+	for node in camp_lights:
+		if is_instance_valid(node):
+			node.queue_free()
+	camp_lights.clear()
+	var bulb_y := GROUND_Y - (168.0 if is_lv2 else 174.0)
+	var start_x := rv_x + (625.0 if is_lv2 else 430.0)
+	var count := 6 if is_lv2 else 4
+	var gap := 54.0 if is_lv2 else 56.0
+	for i in count:
+		var glow := _add_warm_light(camp_root, Vector2(start_x + i * gap, bulb_y),
+			Vector2(96, 86), Color(1.0, 0.72, 0.34, 0.24))
+		glow.z_index = 2
+		camp_lights.append(glow)
+	# 步骤3：停靠中切换车型时，同步调整主角站位。
+	if camp_active and is_instance_valid(player_node):
+		player_node.position.x = 815.0 if is_lv2 else 605.0
+
+
+## 1. 切换街道前进模式与房车大本营休息模式。
+## 2. 进营地时暂隐敌人、纸箱和路猫，主角站到遮阳棚下。
+## 3. 回街上时恢复原画面和站位，不丢失当前进度。
+func _toggle_camp() -> void:
+	# 步骤1：切换状态并同步左下角按钮文字。
+	camp_active = not camp_active
+	camp_root.visible = camp_active
+	hud.set_camp_state(camp_active)
+	# 步骤2：进营地时暂停战斗画面，让主角面向营地休息。
+	if camp_active:
+		if is_instance_valid(street_lamp):
+			street_lamp.hide()
+		if is_instance_valid(active_crate):
+			active_crate.hide()
+		if is_instance_valid(wall_cat):
+			wall_cat.hide()
+		for z in zombies:
+			if is_instance_valid(z.node):
+				(z.node as Node2D).hide()
+		if boss != null and is_instance_valid(boss):
+			boss.hide()
+		player_node.position.x = 815.0 if camp_rv_level >= 2 else 605.0
+		player_sprite.flip_h = false
+		player_sprite.play(&"idle")
+		var lv_name := "Lv.2 加长大巴房车" if camp_rv_level >= 2 else "Lv.1 露营面包车"
+		hud.show_banner("房车营地 · %s（C 返回，V 换车型）" % lv_name, 17)
+	else:
+		# 步骤3：回街上时恢复街道物件和敌人显示。
+		if is_instance_valid(street_lamp):
+			street_lamp.show()
+		if is_instance_valid(active_crate) and boss == null:
+			active_crate.show()
+		for z in zombies:
+			if is_instance_valid(z.node):
+				(z.node as Node2D).show()
+		if boss != null and is_instance_valid(boss):
+			boss.show()
+		player_node.position.x = PLAYER_STREET_X
+		_play_player_walk()
+		hud.show_banner("回到街道，继续出发", 17)
+
+
+## 1. 在房车营地内切换 Lv.1 露营面包车与 Lv.2 加长大巴房车。
+func _cycle_rv_level() -> void:
+	# 步骤1：只在营地模式生效，方便预览升级前后造型。
+	if not camp_active:
+		return
+	camp_rv_level = 2 if camp_rv_level == 1 else 1
+	_apply_rv_level()
+	var lv_name := "Lv.2 加长大巴房车" if camp_rv_level >= 2 else "Lv.1 露营面包车"
+	hud.show_banner("已切换 · %s" % lv_name, 17)
 
 
 ## 1. 用矩形覆盖场景，鼠标操作交给下层。
@@ -459,23 +590,54 @@ func _stage_texture(path: String) -> Texture2D:
 	return ImageTexture.create_from_image(Image.load_from_file(path))
 
 
-## 1. 使用带透明背景的贴图，左右镜像循环。
-## 2. 向屏幕两侧多铺一段，避免震屏露底。
-func _make_band(file: String, ratio: Vector2, top: float, depth: int) -> Sprite2D:
-	# 步骤1：单个精灵跨过接缝，避免分块取整。
-	var band := Sprite2D.new()
-	band.texture = _stage_texture(SUNSET_DIR + file)
-	band.texture_repeat = CanvasItem.TEXTURE_REPEAT_MIRROR
-	band.centered = false
-	band.scale = ratio
-	band.z_index = depth
-	band.region_enabled = true
-	# 步骤2：宽度包含左右震屏余量。
-	band.position = Vector2(-SHAKE_MARGIN, top)
-	var width := (VIEW_SIZE.x + 2.0 * SHAKE_MARGIN) / ratio.x
-	band.region_rect = Rect2((band.texture.get_width() - width) * 0.5, 0, width, band.texture.get_height())
-	world_root.add_child(band)
-	return band
+## 1. 创建街区父节点并加载铁网围墙与 24H 便利店贴图。
+## 2. 按废车铁网→便利店→废车铁网的顺序从右向左排成循环街区。
+## 3. 共用天气着色器，让所有街区同步积雪和雨湿。
+func _build_street_blocks() -> void:
+	# 步骤1：街区共用一个父节点统一调整昼夜色温。
+	wall_ribbon = Node2D.new()
+	wall_ribbon.modulate = Color(0.76, 0.70, 0.75, 0.98)
+	world_root.add_child(wall_ribbon)
+	street_blocks.clear()
+	var fence_tex := _stage_texture(SUNSET_DIR + "layer2_wall.png")
+	var store_tex := _stage_texture(SUNSET_DIR + "block_store_24h.png")
+	var fence_step := fence_tex.get_width() * WALL_SCALE - STREET_BLOCK_OVERLAP
+	var store_step := store_tex.get_width() * STORE_BLOCK_SCALE - STREET_BLOCK_OVERLAP
+	# 步骤2：开场停在废车铁网，往左滑几秒就会遇到 24H 便利店。
+	var fence_a_x := -150.0
+	var store_x := fence_a_x - store_step
+	var fence_b_x := store_x - fence_step
+	var specs := [
+		{
+			"tex": fence_tex, "x": fence_a_x, "scale": WALL_SCALE, "z": -100,
+			"y": GROUND_Y - WALL_FOOT_Y * WALL_SCALE, "region": true, "step": fence_step,
+		},
+		{
+			"tex": store_tex, "x": store_x, "scale": STORE_BLOCK_SCALE, "z": -99,
+			"y": GROUND_Y - store_tex.get_height() * STORE_BLOCK_SCALE + STORE_BLOCK_GROUND_SINK,
+			"region": false, "step": store_step,
+		},
+		{
+			"tex": fence_tex, "x": fence_b_x, "scale": WALL_SCALE, "z": -100,
+			"y": GROUND_Y - WALL_FOOT_Y * WALL_SCALE, "region": true, "step": fence_step,
+		},
+	]
+	# 步骤3：按顺序创建街区精灵并记录横向步长，方便滚动时回收。
+	for spec in specs:
+		var sp := Sprite2D.new()
+		var tex: Texture2D = spec["tex"]
+		sp.texture = tex
+		sp.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+		sp.centered = false
+		sp.scale = Vector2.ONE * float(spec["scale"])
+		sp.position = Vector2(float(spec["x"]), float(spec["y"]))
+		sp.z_index = int(spec["z"])
+		if bool(spec["region"]):
+			sp.region_enabled = true
+			sp.region_rect = Rect2(0, 0, tex.get_width(), WALL_FOOT_Y)
+		sp.material = wall_weather_mat
+		wall_ribbon.add_child(sp)
+		street_blocks.append({"sprite": sp, "step": float(spec["step"])})
 
 
 ## 1. 画出台沿的深色断面和底边阴影。
@@ -891,17 +1053,22 @@ func _update_sky(delta: float) -> void:
 	lamp_light.modulate.a = (0.93 + 0.055 * sin(sky_time * 1.7) + 0.014 * sin(sky_time * 16.3)) * lamp_power
 	if is_instance_valid(skyline_sprite):
 		skyline_sprite.modulate = weather_system.get_sky_modulate()
-	if is_instance_valid(wall):
-		wall.modulate = weather_system.get_wall_modulate()
-		var wall_mat := wall.material as ShaderMaterial
-		if wall_mat != null:
+	if is_instance_valid(wall_ribbon):
+		wall_ribbon.modulate = weather_system.get_wall_modulate()
+		if wall_weather_mat != null:
 			var surf := weather_system.get_surface_state()
-			wall_mat.set_shader_parameter("snow_amount", float(surf["snow"]))
-			wall_mat.set_shader_parameter("wet_amount", float(surf["wet"]))
-			wall_mat.set_shader_parameter("ember_amount", float(surf["ember"]))
+			wall_weather_mat.set_shader_parameter("snow_amount", float(surf["snow"]))
+			wall_weather_mat.set_shader_parameter("wet_amount", float(surf["wet"]))
+			wall_weather_mat.set_shader_parameter("ember_amount", float(surf["ember"]))
 			if actor_weather_mat != null:
 				actor_weather_mat.set_shader_parameter("snow_amount", float(surf["snow"]))
 				actor_weather_mat.set_shader_parameter("wet_amount", float(surf["wet"]))
+	if is_instance_valid(camp_rv):
+		camp_rv.modulate = weather_system.get_wall_modulate()
+		var rv_glow_alpha := lerpf(0.32, 1.0, lamp_power)
+		for glow in camp_lights:
+			if is_instance_valid(glow):
+				glow.modulate.a = rv_glow_alpha * (0.94 + 0.06 * sin(sky_time * 1.9))
 	_update_lamp_moths()
 	_update_alarm()
 	_update_leaves(delta)
@@ -1261,6 +1428,7 @@ func _build_hud() -> void:
 	add_child(hud)
 	hud.setup(CHAPTER_TITLES, CHAPTER_NEEDS, BANDAGE_ICON_TEX, _toggle_pin, _toggle_borderless)
 	hud.set_audio_callbacks(sound_bank.play.bind("ui_click", -8.0, 0.04), _toggle_mute)
+	hud.set_camp_callback(_toggle_camp)
 	hud.set_player_screen_pos(player_node.get_global_transform_with_canvas().origin)
 	hud.set_skill_focus(floori(skill_system.focus), int(SkillSystem.MAX_FOCUS))
 	_sync_build_hud()
@@ -1342,6 +1510,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.show_banner("季节 · %s（%s）" % [sname, WeatherSystem.WEATHER_NAMES[weather_system.weather]], 17)
 			get_viewport().set_input_as_handled()
 			return
+		elif event.keycode == KEY_C:
+			_toggle_camp()
+			get_viewport().set_input_as_handled()
+			return
+		elif event.keycode == KEY_V and camp_active:
+			_cycle_rv_level()
+			get_viewport().set_input_as_handled()
+			return
 	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
 	# 统计牌只显示提示，按住它也能拖动窗口。
@@ -1372,6 +1548,10 @@ func _process(delta: float) -> void:
 		world_root.position = Vector2.ZERO
 	hud.set_player_screen_pos(player_node.get_global_transform_with_canvas().origin)
 	_update_watch(delta)
+	if camp_active:
+		if player_sprite.animation != &"idle":
+			player_sprite.play(&"idle")
+		return
 
 	# 步骤1.1：只恢复命中时暂停的动作。
 	if hitstop_timer > 0.0:
@@ -1436,13 +1616,23 @@ func _on_player_walk_frame() -> void:
 		_puff_dust(player_node.position, 1.0, player_node.z_index - 1, 1, 0.82, 0.23)
 
 
-## 1. 按墙面缩放比例横移取样区域。
+## 1. 推动街区向右滚动，走出画面后接到最左侧。
 ## 2. 沿地面循环移动碎石和木牌。
 ## 3. 让开场小猫站定目送主角。
 func _scroll_street(delta: float) -> void:
-	# 步骤1：单独累加，避免纹理坐标逐帧舍入。
-	wall_sample_x = fposmod(wall_sample_x - WALL_SPEED * delta / wall.scale.x, 2.0 * wall.texture.get_width())
-	wall.region_rect.position.x = wall_sample_x
+	# 步骤1：先全体右移，再把离开右边界的街区接到最左边。
+	var move_dx := WALL_SPEED * delta
+	for block in street_blocks:
+		var sp: Sprite2D = block["sprite"]
+		sp.position.x += move_dx
+	for block in street_blocks:
+		var sp: Sprite2D = block["sprite"]
+		if sp.position.x > VIEW_SIZE.x + SHAKE_MARGIN + 20.0:
+			var min_x := INF
+			for other in street_blocks:
+				var other_sp: Sprite2D = other["sprite"]
+				min_x = minf(min_x, other_sp.position.x)
+			sp.position.x = min_x - float(block["step"])
 	# 步骤2：保留越过接缝的距离，避免跳动。
 	road_sample_x = fposmod(road_sample_x + ROAD_SPEED * delta, ROAD_DETAIL_PERIOD)
 	road_details.position.x = road_sample_x
@@ -1557,7 +1747,7 @@ func _resolve_player_attack() -> void:
 			continue
 		var znode: Node2D = z["node"]
 		var dist := absf(znode.position.x - player_node.position.x)
-		var hit_reach := PLAYER_ATTACK_RANGE + (85.0 if _is_shield_target(z) else 8.0)
+		var hit_reach := PLAYER_ATTACK_RANGE + (42.0 if _is_shield_target(z) else 8.0)
 		if dist <= hit_reach:
 			var critical := combat_rng.randi_range(1, 100) <= int(stats.crit)
 			var damage := int(stats.atk)
@@ -2074,6 +2264,8 @@ func _spawn_boss(config: Dictionary) -> void:
 	boss.scale.y = WARNING_SCALE_Y
 	var ratio := HEAVY_VISUAL_SCALE if config.is_final else 1.0
 	boss._body.scale = boss._body.scale * ratio / boss.scale
+	if actor_weather_mat != null:
+		boss._body.material = actor_weather_mat
 	# 步骤1.2：避免纸箱和刚出场的 Boss 重叠。
 	if is_instance_valid(active_crate):
 		active_crate.hide()

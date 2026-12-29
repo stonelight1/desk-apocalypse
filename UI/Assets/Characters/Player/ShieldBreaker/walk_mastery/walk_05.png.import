@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bs5q7pt7crtiv"
-path="res://.godot/imported/walk_08.png-6ac1bec3e5bbc11a375b766946d565b7.ctex"
+uid="uid://besrjkr3q5n4j"
+path="res://.godot/imported/walk_05.png-b97ab7711d37717b1da3a95fc7ea8d5b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://UI/Assets/Enemies/Boss_Ch1_Heavy/walk/walk_08.png"
-dest_files=["res://.godot/imported/walk_08.png-6ac1bec3e5bbc11a375b766946d565b7.ctex"]
+source_file="res://UI/Assets/Characters/Player/ShieldBreaker/walk_mastery/walk_05.png"
+dest_files=["res://.godot/imported/walk_05.png-b97ab7711d37717b1da3a95fc7ea8d5b.ctex"]
 
 [params]
 

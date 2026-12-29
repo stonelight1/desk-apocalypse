@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ql1hdwbbo5mp"
-path="res://.godot/imported/attack_08.png-87d2f4af7984acac6255b6ec0b5120fe.ctex"
+uid="uid://cic6e5n2r6e6g"
+path="res://.godot/imported/block_store_24h.png-7072cde5dbe1c65554d81f032e731ad6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_08.png"
-dest_files=["res://.godot/imported/attack_08.png-87d2f4af7984acac6255b6ec0b5120fe.ctex"]
+source_file="res://UI/Assets/Environment/Stages/SunsetLayers/block_store_24h.png"
+dest_files=["res://.godot/imported/block_store_24h.png-7072cde5dbe1c65554d81f032e731ad6.ctex"]
 
 [params]
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://f8ym6jul7c10"
-path="res://.godot/imported/attack_07.png-956fc5d9b08ccd1efe0987b4da5d9278.ctex"
+uid="uid://bxjuc0osr48tl"
+path="res://.godot/imported/walk_03.png-e5c2721cb2623b8bebe7a807ff1fc7e0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/attack/attack_07.png"
-dest_files=["res://.godot/imported/attack_07.png-956fc5d9b08ccd1efe0987b4da5d9278.ctex"]
+source_file="res://UI/Assets/Characters/Player/ShieldBreaker/walk_mastery/walk_03.png"
+dest_files=["res://.godot/imported/walk_03.png-e5c2721cb2623b8bebe7a807ff1fc7e0.ctex"]
 
 [params]
 

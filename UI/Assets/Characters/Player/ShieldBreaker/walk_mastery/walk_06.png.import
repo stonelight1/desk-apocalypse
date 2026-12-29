@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bqrawyckcg1mc"
-path="res://.godot/imported/slam_07.png-564a5c252e4c2dabad8188d844b0b998.ctex"
+uid="uid://bte0fluau8835"
+path="res://.godot/imported/walk_06.png-131a7196d954737d2af7fa34d6aa38ad.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://UI/Assets/Enemies/Boss_Ch1_Heavy/slam/slam_07.png"
-dest_files=["res://.godot/imported/slam_07.png-564a5c252e4c2dabad8188d844b0b998.ctex"]
+source_file="res://UI/Assets/Characters/Player/ShieldBreaker/walk_mastery/walk_06.png"
+dest_files=["res://.godot/imported/walk_06.png-131a7196d954737d2af7fa34d6aa38ad.ctex"]
 
 [params]
 

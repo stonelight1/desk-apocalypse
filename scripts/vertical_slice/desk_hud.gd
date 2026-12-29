@@ -110,8 +110,10 @@ var _windows := HBoxContainer.new()
 var _pin: Button
 var _border: Button
 var _mute: Button
+var _camp: Button
 var _on_ui_click := Callable()
 var _on_toggle_mute := Callable()
+var _on_toggle_camp := Callable()
 var _in_corner := false
 var _window_fade: Tween
 var _popup := Panel.new()
@@ -225,7 +227,9 @@ func setup(titles: Array, needs: Array, icon: Texture2D, pin: Callable, border: 
 	_pin = _window_button("置顶", pin, 68)
 	_border = _window_button("桌边透明", border, 92)
 	_mute = _window_button("音效", _click_mute, 68)
+	_camp = _window_button("房车", _click_camp, 68)
 	_set_mute_state(false)
+	set_camp_state(false)
 	# 胶囊留在台沿内，避开入场的鞋底和箱子。
 	_windows.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 7)
 	_windows.position.x = 16.0
@@ -1078,6 +1082,31 @@ func set_audio_callbacks(on_click: Callable, on_toggle_mute: Callable) -> void:
 	# 步骤1：由主场景统一管理声音播放。
 	_on_ui_click = on_click
 	_on_toggle_mute = on_toggle_mute
+
+
+## 1. 绑定房车大本营切换按钮。
+func set_camp_callback(on_toggle_camp: Callable) -> void:
+	# 步骤1：点击时交给主场景切换街道与房车营地。
+	_on_toggle_camp = on_toggle_camp
+
+
+## 1. 同步房车大本营按钮文字、提示和亮边。
+func set_camp_state(in_camp: bool) -> void:
+	# 步骤1：在营地里显示“回街上”并高亮胶囊。
+	if _camp == null:
+		return
+	_camp.text = "回街上" if in_camp else "房车"
+	_camp.tooltip_text = "回到街道继续前进（C）" if in_camp else "停靠房车大本营休息（C，营地内 V 换车型）"
+	_style_window_button(_camp, in_camp)
+
+
+## 1. 点击房车按钮时播音效并通知主场景切换。
+func _click_camp() -> void:
+	# 步骤1：按钮可用时才触发回调。
+	if _on_ui_click.is_valid():
+		_on_ui_click.call()
+	if _on_toggle_camp.is_valid():
+		_on_toggle_camp.call()
 
 
 ## 1. 同步静音文字、快捷键提示和边色。

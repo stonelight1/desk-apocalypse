@@ -9,7 +9,7 @@ signal impact(center: Vector2, radius: float, damage: int, slam: bool)
 const FIRST_KILLS := 35
 const KILL_INTERVAL := 35
 const CH1_MINI := {
-	"name": "晚班便利店员", "is_final": false, "max_hp": 520, "speed": 92.0, "reach": 124.0,
+	"name": "晚班便利店员", "is_final": false, "max_hp": 520, "speed": 92.0, "reach": 142.0,
 	"frames_path": "res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/mini_clerk_frames.tres", "scale": 0.44, "foot_offset": 240.0,
 	"skill_anim": &"attack", "hit_offset": Vector2(55, -88), "shadow": Vector2(142.0, 22.0),
 	"parts_reward": 6, "bandage_reward": 2, "exp_reward": 45, "min_quality": 1,
@@ -18,7 +18,7 @@ const CH1_MINI := {
 	"slam": {"name": "拖把横扫", "cooldown": 6.0, "windup": 0.65, "damage": 20, "radius": 128.0},
 }
 const CH1 := {
-	"name": "铁链路障盾卫", "is_final": true, "max_hp": 1400, "speed": 72.0, "reach": 198.0,
+	"name": "铁链路障盾卫", "is_final": true, "max_hp": 1400, "speed": 72.0, "reach": 152.0,
 	"frames_path": "res://UI/Assets/Enemies/Boss_Ch1_Heavy/boss_ch1_heavy_frames.tres", "scale": 0.56, "foot_offset": 320.0,
 	"skill_anim": &"slam", "hit_offset": Vector2(215, -180) * 0.56, "shadow": Vector2(186.0, 28.0),
 	"parts_reward": 10, "bandage_reward": 2, "exp_reward": 90, "min_quality": 2,

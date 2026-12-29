@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c88ihma78r5sk"
-path="res://.godot/imported/walk_07.png-ca7889feb5bfaa084c523819764cfcd8.ctex"
+uid="uid://bjmxawlso1rtw"
+path="res://.godot/imported/rv_lv2_bus.png-a03f86af145cc3660c90fdabfd7cf7a9.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/walk/walk_07.png"
-dest_files=["res://.godot/imported/walk_07.png-ca7889feb5bfaa084c523819764cfcd8.ctex"]
+source_file="res://UI/Assets/Environment/Camp/rv_lv2_bus.png"
+dest_files=["res://.godot/imported/rv_lv2_bus.png-a03f86af145cc3660c90fdabfd7cf7a9.ctex"]
 
 [params]
 
