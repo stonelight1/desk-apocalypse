@@ -180,6 +180,9 @@ var street_lamp: Node2D
 var skyline_sprite: Sprite2D
 var weather_system := WeatherSystem.new()
 var actor_weather_mat: ShaderMaterial
+var _last_surf_snow := -1.0
+var _last_surf_wet := -1.0
+var _last_surf_ember := -1.0
 var prop_rng := RandomNumberGenerator.new()
 var mist: Sprite2D
 var flock: Node2D
@@ -932,12 +935,22 @@ func _update_sky(delta: float) -> void:
 		wall_ribbon.modulate = weather_system.get_wall_modulate()
 		if wall_weather_mat != null:
 			var surf := weather_system.get_surface_state()
-			wall_weather_mat.set_shader_parameter("snow_amount", float(surf["snow"]))
-			wall_weather_mat.set_shader_parameter("wet_amount", float(surf["wet"]))
-			wall_weather_mat.set_shader_parameter("ember_amount", float(surf["ember"]))
-			if actor_weather_mat != null:
-				actor_weather_mat.set_shader_parameter("snow_amount", float(surf["snow"]))
-				actor_weather_mat.set_shader_parameter("wet_amount", float(surf["wet"]))
+			# 步骤1.1：与上次写入的天气值比较。
+			var snow := float(surf["snow"])
+			var wet := float(surf["wet"])
+			var ember := float(surf["ember"])
+			if (absf(snow - _last_surf_snow) > 0.001
+					or absf(wet - _last_surf_wet) > 0.001
+					or absf(ember - _last_surf_ember) > 0.001):
+				_last_surf_snow = snow
+				_last_surf_wet = wet
+				_last_surf_ember = ember
+				wall_weather_mat.set_shader_parameter("snow_amount", snow)
+				wall_weather_mat.set_shader_parameter("wet_amount", wet)
+				wall_weather_mat.set_shader_parameter("ember_amount", ember)
+				if actor_weather_mat != null:
+					actor_weather_mat.set_shader_parameter("snow_amount", snow)
+					actor_weather_mat.set_shader_parameter("wet_amount", wet)
 	_update_lamp_moths()
 	_update_alarm()
 	_update_leaves(delta)
@@ -1531,7 +1544,8 @@ func _update_player(delta: float) -> void:
 		var dist := absf((target["node"] as Node2D).position.x - player_node.position.x)
 		var face_right := (target["node"] as Node2D).position.x > player_node.position.x
 		player_sprite.flip_h = face_right
-		var pipe_trim := -12.0 if EquipSystem.has_anti_shield(equipped) and not _is_shield_target(target) else 0.0
+		# 步骤2.1：重管棒只对普通丧尸缩短射程。
+		var pipe_trim := -12.0 if EquipSystem.has_anti_shield(equipped) and not (boss != null and target == boss.target) else 0.0
 		var reach := PLAYER_ATTACK_RANGE + (SHIELD_REACH_BONUS if _is_shield_target(target) else pipe_trim)
 		if dist <= reach:
 			if player_cd <= 0.0:
@@ -1593,11 +1607,12 @@ func _is_shield_target(target: Dictionary) -> bool:
 
 
 ## 1. 每个目标分别计算暴击和穿透伤害。
-## 1.1 命中后只画一道刀光，按目标恢复专注。
+## 1.1 命中后只画一道刀光，按目标恢复专注，首领掉血才加倍熟练度。
 ## 2. 按挡盾后实际扣掉的血量吸血。
 func _resolve_player_attack() -> void:
 	# 步骤1：先判命中与擦伤，穿透在伤害结算时用于抵消目标防御。
 	var dealt := 0
+	var hit_boss := false
 	var focus_gain := 0.0
 	var weapon: Dictionary = equipped.get("weapon", {})
 	var acc_pct := EquipSystem.get_accuracy_pct(weapon, weapon_mastery)
@@ -1621,12 +1636,15 @@ func _resolve_player_attack() -> void:
 				damage = roundi(damage * float(stats.crit_dmg) / 100.0)
 			var before := int(z.hp)
 			_damage_zombie(z, damage, critical, Strike.NORMAL, glancing)
-			dealt += before - int(z.hp)
+			var damage_dealt := before - int(z.hp)
+			dealt += damage_dealt
+			if znode is BossSystem and damage_dealt > 0:
+				hit_boss = true
 			focus_gain += SkillSystem.FOCUS_ON_CRIT if critical else SkillSystem.FOCUS_ON_HIT
 	# 步骤1.1：命中才画刀光，多目标只画一次，并累积当前武器大类熟练度。
 	if focus_gain > 0.0:
 		_spawn_swing_arc(false)
-		_gain_weapon_mastery(2 if boss != null and dealt > 0 else 1)
+		_gain_weapon_mastery(2 if hit_boss else 1)
 		if skill_system.recover_focus(focus_gain):
 			hud.set_skills_state(skill_system.get_view(float(stats.cdr)))
 	# 步骤2：挡掉的伤害和溢出伤害都不吸血。
@@ -1996,9 +2014,9 @@ func _spawn_hit_spark(pos: Vector2) -> void:
 ## 1. 盾面优先区分挡住和击穿。
 ## 2. 其余命中区分飞掷、重管棒和斧头。
 func _impact_for(z: Dictionary, strike: Strike) -> Impact:
-	# 步骤1：沿用盾卫实际减伤条件。
+	# 步骤1：盾还在时才判断格挡或破盾。
 	var breaker := EquipSystem.has_anti_shield(equipped)
-	if _is_shield_target(z) and boss.definition.get("requires_anti_shield", false):
+	if _is_shield_target(z) and not boss.shield_broken and boss.definition.get("requires_anti_shield", false):
 		return Impact.BREAK_SHIELD if breaker else Impact.BLOCK
 	# 步骤2：飞掷的铁管不带斧头斜劈效果。
 	if strike == Strike.THROW:
@@ -2701,6 +2719,7 @@ func _gain_weapon_mastery(amount: int) -> void:
 ## 1. 累加经验，满额时连续升级。
 ## 2. 只补上本次升级增加的生命上限。
 ## 2.1 显示光晕和最终等级，通关时共用庆祝星光。
+## 2.2 未升级时也刷新训练页经验。
 func _gain_exp(amount: int, celebrating := false) -> void:
 	# 步骤1：先算完这次一共升到几级。
 	player_exp += amount
@@ -2721,6 +2740,10 @@ func _gain_exp(amount: int, celebrating := false) -> void:
 			_spawn_player_sparks(PlayerSpark.LEVEL_UP)
 		_spawn_float_text(player_node.position + Vector2(0, -235), "体能 Lv.%d" % player_level, Color("#ffe38a"), 22, 1.2)
 		_sync_build_hud()
+	# 步骤2.2：未升级时也刷新训练页经验。
+	elif amount > 0:
+		hud.set_progression_state(player_level, player_exp, EquipSystem.exp_for_level(player_level),
+			unlocked_blueprints, _salvage_item, _craft_blueprint)
 
 
 ## 1. 拆解背包里不需要的旧装备换取废料零件。
@@ -2844,6 +2867,7 @@ func _apply_build_changes(play_swap := false) -> void:
 ## 1. 正常开局才读进度，读失败时保护原文件。
 ## 2. 检查章节和装备，完整后一起恢复。
 ## 2.1. 旧档补齐计数和标记，检查字段类型。
+## 2.2 只恢复已知武器的非负整数熟练度。
 ## 3. 恢复天赋，旧存档按未选择处理。
 ## 4. 只恢复已知档案，旧档缺少时留空。
 func _restore_progress() -> void:
@@ -2873,7 +2897,6 @@ func _restore_progress() -> void:
 	data.get_or_add("bandages", 3)
 	data.get_or_add("player_level", 1)
 	data.get_or_add("player_exp", 0)
-	data.get_or_add("weapon_mastery", {})
 	for key in ["kills", "chapter_idx", "chapter_progress", "boss_defeated_count", "boss_kill_offset",
 			"mini_boss_defeated_count", "mini_boss_kill_offset", "parts", "bandages", "player_level", "player_exp"]:
 		var value: Variant = data.get(key)
@@ -2893,12 +2916,13 @@ func _restore_progress() -> void:
 	bandages = clampi(int(data.bandages), 0, MAX_BANDAGES)
 	player_level = maxi(1, int(data.player_level))
 	player_exp = maxi(0, int(data.player_exp))
+	# 步骤2.2：跳过格式异常的熟练度记录。
 	weapon_mastery = {}
-	if data.weapon_mastery is Dictionary:
+	if data.get("weapon_mastery") is Dictionary:
 		for k in data.weapon_mastery:
-			var cls_key := String(k)
-			if EquipSystem.WEAPON_CLASSES.has(cls_key):
-				weapon_mastery[cls_key] = maxi(0, int(data.weapon_mastery[k]))
+			var val: Variant = data.weapon_mastery[k]
+			if EquipSystem.WEAPON_CLASSES.has(k) and typeof(val) in [TYPE_INT, TYPE_FLOAT] and val >= 0 and val == int(val):
+				weapon_mastery[k] = int(val)
 	unlocked_blueprints.clear()
 	var saved_bps: Variant = data.get("unlocked_blueprints", [])
 	if saved_bps is Array:

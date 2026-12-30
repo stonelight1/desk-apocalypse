@@ -110,6 +110,7 @@ func advance(delta: float, player_pos: Vector2) -> void:
 		_body.position = Vector2.ZERO
 		_body.rotation = 0.0
 		phase = Phase.APPROACH
+		skill_hint = ""
 	# 步骤3：从左边走近，停在主角挥棒范围内。
 	var stop_x := player_pos.x - float(definition.reach)
 	if position.x < stop_x:

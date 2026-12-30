@@ -13,22 +13,12 @@ const PLAYER_ZONE := Rect2(-70, -165, 140, 170)
 const CORNER_ALPHA := 0.42
 const BOSS_BAR_TOP := 14.0
 const BOSS_INTRO_TIME := 0.2
-const STRAP_SIZE := Vector2(102, 468)
-const BADGE_SIZE := Vector2(54, 54)
 const STICKER := Color("#ffe9a8")
 const TABS := ["装备", "训练", "技能", "天赋", "路书"]
-const BADGES := {
-	"装备": preload("res://UI/Assets/UI/Badges/badge_equip.png"),
-	"训练": preload("res://UI/Assets/UI/Badges/badge_talent.png"),
-	"技能": preload("res://UI/Assets/UI/Badges/badge_skill.png"),
-	"天赋": preload("res://UI/Assets/UI/Badges/badge_talent.png"),
-	"路书": preload("res://UI/Assets/UI/Badges/badge_chapter.png"),
-}
 const NIGHT_MANUAL_BG := preload("res://UI/Assets/UI/Panels/ui_night_manual_bg.png")
 const STUDY_CLUB_TEX := preload("res://UI/Assets/UI/Weapons/study_club.png")
 const SUITCASE_BG := preload("res://UI/Assets/UI/Panels/ui_suitcase_bg.png")
 const NOTEBOOK_BG := preload("res://UI/Assets/UI/Panels/ui_notebook_bg.png")
-const STRAP_BG := preload("res://UI/Assets/UI/Panels/ui_sidebar_strap.png")
 const HERO_PORTRAIT := preload("res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_01.png")
 const MELEE_CLASSES := ["club", "axe", "blade", "heavy", "polearm", "shield"]
 const RANGED_CLASSES := ["throw", "bow", "pistol", "smg", "shotgun", "tech"]
@@ -113,15 +103,6 @@ var _route := Curve2D.new()
 var _marker := Node2D.new()
 var _travel: Tween
 var _player_pos: Vector2
-var _menu := TextureRect.new()
-var _badges: Array[Button] = []
-var _craft_glow := Panel.new()
-var _craft_pulse: Tween
-var _tag := PanelContainer.new()
-var _bandages := Label.new()
-var _parts := Label.new()
-var _kills := Label.new()
-var _number_pulses: Dictionary[Label, Tween] = {}
 var _windows := HBoxContainer.new()
 var _pin: Button
 var _border: Button
@@ -148,16 +129,16 @@ var _closing := false
 var _header := Panel.new()
 var _heading := Label.new()
 var _focus_label: Label
+var _skills_focus_label: Label
 var _shown_focus := -1
+var _focus_text := ""
 var _popup_close: Button
 var _rail_tabs: Array[Button] = []
 var _rail_underline: Node2D
 var _training_cls := ""
 var _training_preview_tier := -1
+var _training_refresh_pending := false
 var _roadbook_subtab := "chapters"
-var _subtab_bag: Button
-var _subtab_growth: Button
-var _equip_subtab := "bag"
 var _mastery_group := "melee"
 var _page := Control.new()
 var _tab := ""
@@ -225,7 +206,7 @@ func _load_font(path: String, sample: String, fallback: Font) -> Font:
 
 ## 1. 读取章节，准备隐藏的地图。
 ## 1.1. 在地图右侧预留居中的大叔血条。
-## 2. 准备补给箱提示、挂带、统计牌、弹窗和字幕。
+## 2. 准备补给箱提示、书签、弹窗和字幕。
 ## 3. 在左下角绑定窗口按钮。
 func setup(titles: Array, needs: Array, icon: Texture2D, pin: Callable, border: Callable) -> void:
 	# 步骤1：开局不显示进度。
@@ -271,26 +252,18 @@ func setup(titles: Array, needs: Array, icon: Texture2D, pin: Callable, border: 
 
 
 ## 1. 离开场景时停止提示、呼吸和弹窗动画。
-## 2. 解除统计数字和动画的对应关系。
 func _exit_tree() -> void:
 	# 步骤1：只停止本页持有的动画。
-	for tween: Tween in [_boss_intro, _travel, _craft_pulse, _window_fade, _popup_fade, _fade]:
+	for tween: Tween in [_boss_intro, _travel, _window_fade, _popup_fade, _fade]:
 		if tween and tween.is_valid():
 			tween.kill()
 	_boss_intro = null
 	_travel = null
-	_craft_pulse = null
-	_craft_glow.hide()
 	_window_fade = null
 	_popup_fade = null
 	_fade = null
 	_showing_clear = false
 	_after_clear = Callable()
-	# 步骤2：连点期间退出也不再回弹。
-	for pulse: Tween in _number_pulses.values():
-		if pulse.is_valid():
-			pulse.kill()
-	_number_pulses.clear()
 
 
 func _style(color: Color, horizontal := 0, vertical := 0, radius := 10) -> StyleBoxFlat:
@@ -419,7 +392,11 @@ func _build_bookmark_rail() -> void:
 	_rail_hide_timer = Timer.new()
 	_rail_hide_timer.one_shot = true
 	_rail_hide_timer.wait_time = 0.35
-	_rail_hide_timer.timeout.connect(_set_rail_expanded.bind(false))
+	_rail_hide_timer.timeout.connect(func():
+		if _rail.get_global_rect().grow(6.0).has_point(get_viewport().get_mouse_position()):
+			return
+		_set_rail_expanded(false)
+	)
 	add_child(_rail_hide_timer)
 	_position_bookmark_rail()
 
@@ -466,7 +443,6 @@ func _on_rail_btn_hover(idx: int, hovered: bool) -> void:
 		_rail_tip.show()
 	else:
 		_rail_tip.hide()
-		_schedule_rail_hide()
 	_rail_btns[idx].queue_redraw()
 
 
@@ -509,21 +485,6 @@ func _draw_rail_glyph(btn: Button, idx: int) -> void:
 		4: # 翻开路书
 			btn.draw_rect(Rect2(c + Vector2(-10, -7), Vector2(10, 14)), col, false, 1.7)
 			btn.draw_rect(Rect2(c + Vector2(0, -7), Vector2(10, 14)), col, false, 1.7)
-
-
-func _window_button(caption: String, action: Callable, width: int) -> Button:
-	var button := _paper_button(_windows, Rect2(0, 0, width, 30), caption, action, JOURNAL)
-	button.custom_minimum_size = Vector2(width, 30)
-	button.add_theme_font_size_override("font_size", 15)
-	return button
-
-
-## 1. 开启时加暖橙边，关闭时恢复原纸色。
-func _style_window_button(button: Button, active: bool) -> void:
-	# 步骤1：悬停和按下时也保留当前边色。
-	var fill := Color("#ffdbad") if active else JOURNAL
-	var edge := Color("#aa592d") if active else INK
-	_set_paper_colors(button, fill, edge)
 
 
 func _style_title(control: Control) -> void:
@@ -595,7 +556,7 @@ func _build_map() -> void:
 
 func _draw_street(street: Node2D) -> void:
 	var a := Vector2(14, 38)
-	var b := Vector2(MAP_SIZE.x - 14, 38)
+	var b := _route.get_point_position(1)
 	street.draw_line(a, b, Color(OAT_PAPER, 0.22), 2.5, true)
 	var fill_x := lerpf(a.x, b.x, _map_fill_ratio)
 	if fill_x > a.x:
@@ -694,132 +655,6 @@ func fly_pickup(origin: Vector2, is_watch: bool, arrived: Callable) -> void:
 	# 步骤3：移走掉落物并启用道具。
 	tw.tween_callback(drop.queue_free)
 	tw.tween_callback(arrived)
-
-
-## 1. 把五枚徽章排在上下铆钉之间。
-## 2. 让统计牌随数字变宽，右边保持对齐。
-## 3. 图标和数字共用提示，按下时仍能拖窗。
-func _build_menu(icon: Texture2D) -> void:
-	# 步骤1：整块贴纸都能点，再点一次取消。
-	_menu.texture = STRAP_BG
-	_menu.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_menu.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_menu.size = STRAP_SIZE
-	add_child(_menu)
-	for i in TABS.size():
-		var tab: String = TABS[i]
-		var badge := Button.new()
-		badge.position = Vector2(11, 26 + i * 84)
-		badge.size = Vector2(80, 80)
-		badge.focus_mode = Control.FOCUS_NONE
-		badge.tooltip_text = "%s（快捷键 %d）" % [tab, i + 1]
-		badge.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		badge.toggle_mode = true
-		badge.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-		badge.add_theme_stylebox_override("hover", _style(Color(STICKER, 0.14), 0, 0, 14))
-		var sticker := _style(STICKER, 0, 0, 14)
-		sticker.border_color = INK
-		sticker.set_border_width_all(3)
-		badge.add_theme_stylebox_override("pressed", sticker)
-		badge.add_theme_stylebox_override("hover_pressed", sticker)
-		badge.pressed.connect(_open_card.bind(tab))
-		_menu.add_child(badge)
-		_badges.append(badge)
-		if tab == "装备":
-			_build_craft_glow(badge)
-		var emblem := TextureRect.new()
-		emblem.texture = BADGES[tab]
-		emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		emblem.position = Vector2(13, 3)
-		emblem.size = BADGE_SIZE
-		emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		badge.add_child(emblem)
-		var caption := _label(badge, Rect2(0, 54, 80, 22), tab, 17, NOTE, true, TextRole.TITLE)
-		caption.add_theme_color_override("font_outline_color", INK)
-		caption.add_theme_constant_override("outline_size", 4)
-		badge.toggled.connect(func(selected: bool):
-			caption.add_theme_color_override("font_color", INK if selected else NOTE)
-			caption.add_theme_constant_override("outline_size", 0 if selected else 4)
-		)
-
-	# 步骤2：统计牌显示随身绷带、废料零件和击杀数。
-	var leather := _style(Color("#572e21"), 15, 6, 14)
-	leather.set_border_width_all(2)
-	leather.shadow_color = Color("#30130ca0")
-	leather.shadow_size = 3
-	leather.shadow_offset = Vector2(0, 2)
-	_tag.add_theme_stylebox_override("panel", leather)
-	_tag.custom_minimum_size = Vector2(0, 40)
-	_tag.draw.connect(_draw_stitches)
-	add_child(_tag)
-	var row := _row(_tag)
-	_tag.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.add_theme_constant_override("separation", 6)
-	var bandage_icon := TextureRect.new()
-	bandage_icon.texture = _icon_tex("skill_bandage.png") if _icon_tex("skill_bandage.png") != null else icon
-	bandage_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bandage_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	bandage_icon.custom_minimum_size = Vector2(24, 24)
-	row.add_child(bandage_icon)
-	row.add_child(_bandages)
-	var parts_icon := TextureRect.new()
-	parts_icon.texture = _icon_tex("parts_icon.png") if _icon_tex("parts_icon.png") != null else icon
-	parts_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	parts_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	parts_icon.custom_minimum_size = Vector2(24, 24)
-	row.add_child(parts_icon)
-	row.add_child(_parts)
-	var skull := Control.new()
-	skull.custom_minimum_size = Vector2(32, 24)
-	skull.draw.connect(_draw_skull.bind(skull))
-	row.add_child(skull)
-	row.add_child(_kills)
-	for number: Label in [_bandages, _parts, _kills]:
-		_format(number, 18, NOTE, TextRole.NUMBER)
-		number.custom_minimum_size.x = 34
-	_bandages.custom_minimum_size.x = 42
-	_tag.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 16)
-	_tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-
-	# 步骤3：鼠标停在图标或数字上都能看说明。
-	_set_supply_hint(bandage_icon, _bandages, "绷带：生命低于 70% 时自动使用，每次回复 30% 最大生命（上限 9 个）")
-	_set_supply_hint(parts_icon, _parts, "零件：可用于制作图纸装备，拆解背包里多余装备也能获得")
-	_set_supply_hint(skull, _kills, "击杀：累计击退的丧尸数量")
-
-
-## 1. 让同组控件显示相同说明，鼠标按键交给上层。
-func _set_supply_hint(icon: Control, number: Label, hint: String) -> void:
-	# 步骤1：数字默认忽略鼠标，需要开启悬停。
-	for control: Control in [icon, number]:
-		control.mouse_filter = Control.MOUSE_FILTER_PASS
-		control.tooltip_text = hint
-
-
-func _draw_stitches() -> void:
-	var thread := Color("#edc58cbb")
-	var corner := Vector2(13, 5)
-	var right := _tag.size.x - corner.x
-	for y: float in [corner.y, _tag.size.y - corner.y]:
-		_tag.draw_dashed_line(Vector2(corner.x, y), Vector2(right, y), thread, 1.3, 4.0)
-	for x: float in [5.0, _tag.size.x - 5.0]:
-		_tag.draw_dashed_line(Vector2(x, 13), Vector2(x, _tag.size.y - 13), thread, 1.3, 4.0)
-	for i in 4:
-		var center := Vector2(right if i in [0, 3] else corner.x, _tag.size.y - 13 if i < 2 else 13)
-		var angle := i * PI / 2.0
-		_tag.draw_arc(center, 8, angle + 0.35, angle + 1.22, 8, thread, 1.3, true)
-
-
-func _draw_skull(skull: Control) -> void:
-	var center := Vector2(21, skull.size.y * 0.5 - 2)
-	skull.draw_line(Vector2(0, 4), Vector2(0, skull.size.y - 4), Color(BRASS, 0.65), 1.5)
-	skull.draw_circle(center, 9, PAPER, true, -1, true)
-	for x: int in [-4, 0, 4]:
-		skull.draw_rect(Rect2(center + Vector2(x - 1.5, 6), Vector2(3, 5)), PAPER)
-	for x: int in [-4, 4]:
-		skull.draw_circle(center + Vector2(x, 1), 2.6, INK, true, -1, true)
-	skull.draw_circle(center + Vector2(0, 5), 1.4, INK, true, -1, true)
 
 
 func _paper_box(fill: Color, edge := INK, radius := 14) -> StyleBoxFlat:
@@ -1114,17 +949,29 @@ func _place_popup_window() -> void:
 func _on_popup_window_input(event: InputEvent) -> void:
 	# 步骤1：只把键盘事件转给快捷键处理。
 	if event is InputEventKey:
-		_handle_shortcut(event)
+		_handle_shortcut(event, _popup_win)
 
 
-## 1. 挂带靠右居中，顶部让开统计牌。
+## 1. 按当前窗口大小定位书签栏。
+## 2. 窄屏收短墨签和街道，避开首领条。
 func _fit_hud() -> void:
-	# 步骤1：上下各留出统计牌的高度，独立窗口不再依赖主窗缩放。
+	# 步骤1：读取窗口大小，调整书签栏位置。
 	var screen := get_viewport().get_visible_rect().size
-	_menu.scale = Vector2.ONE * clampf((screen.y - 124) / STRAP_SIZE.y, 0.1, 1.0)
-	var strap := STRAP_SIZE * _menu.scale
-	_menu.position = Vector2(screen.x - strap.x - 16, (screen.y - strap.y) * 0.5)
 	_position_bookmark_rail()
+	# 步骤2：让文字、街道和光点跟随墨签宽度。
+	var map_width := 246.0 if screen.x < 1080 else MAP_SIZE.x
+	if _map.size.x != map_width:
+		_map.size.x = map_width
+		_map_count.position.x = map_width - 14 - _map_count.size.x
+		_map_name.size.x = _map_count.position.x - _map_name.position.x - 8
+		_route.set_point_position(1, Vector2(map_width - 14, 38))
+		if _travel:
+			_travel.kill()
+		_marker.scale = Vector2.ONE
+		_move_marker(_route.get_baked_length() * _map_fill_ratio)
+		for child in _map.get_children():
+			if child is Node2D and child != _marker:
+				child.queue_redraw()
 
 
 ## 1. 鼠标在可见箱面上才显示纸条，避开手账。
@@ -1146,92 +993,24 @@ func set_player_screen_pos(pos: Vector2) -> void:
 	_player_pos = pos
 
 
-## 1. 沿装备贴纸内沿铺一圈暖金细边。
-## 2. 让点击落在原来的徽章上。
-func _build_craft_glow(badge: Button) -> void:
-	# 步骤1：中间留空，不遮图案和字。
-	var rim := _style(Color.TRANSPARENT, 0, 0, 13)
-	rim.border_color = GOLD
-	rim.set_border_width_all(2)
-	rim.shadow_color = Color(GOLD, 0.46)
-	rim.shadow_size = 5
-	_craft_glow.add_theme_stylebox_override("panel", rim)
-	_craft_glow.position = Vector2(3, 3)
-	_craft_glow.size = badge.size - Vector2(6, 6)
-	# 步骤2：只有能制作时才亮起。
-	_craft_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_craft_glow.hide()
-	badge.add_child(_craft_glow)
-
-
-## 1. 检查图纸、零件、背包空位和已有武器。
-## 2. 能制作时缓慢明暗交替，否则熄灭。
-func _update_craft_glow() -> void:
-	# 步骤1：穿戴和背包都按图纸栏的规则查。
-	const BP_ID := "ch1_shield_breaker"
-	var can_craft := (
-		BP_ID in _blueprints
-		and _parts_count >= int(EquipSystem.BLUEPRINTS[BP_ID].cost_parts)
-		and EquipSystem.has_bag_space(_bag)
-		and not EquipSystem.owns_blueprint_item(BP_ID, _equipped, _bag)
-	)
-	if _craft_glow.visible == can_craft:
-		return
-	# 步骤2：状态不变时不重播呼吸。
-	_craft_glow.visible = can_craft
-	if not can_craft:
-		if _craft_pulse != null:
-			_craft_pulse.kill()
-			_craft_pulse = null
-		return
-	if _craft_pulse != null:
-		_craft_pulse.kill()
-	_craft_glow.modulate.a = 0.20
-	_craft_pulse = _craft_glow.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_craft_pulse.tween_property(_craft_glow, "modulate:a", 0.65, 1.35)
-	_craft_pulse.tween_property(_craft_glow, "modulate:a", 0.20, 1.35)
-
-
-## 1. 首次填数和重复刷新时不播放动效。
-## 2. 只让变化的数字变暖、放大再回落。
-func _update_number(number: Label, value: String) -> void:
-	# 步骤1：读档时直接显示原有数量。
-	if number.text == value:
-		return
-	var first := number.text.is_empty()
-	number.text = value
-	if first:
-		return
-	# 步骤2：只改显示颜色和大小，避免重排统计牌。
-	if _number_pulses.has(number):
-		_number_pulses[number].kill()
-	number.pivot_offset = number.size * 0.5
-	var pulse := number.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_number_pulses[number] = pulse
-	pulse.tween_property(number, "scale", Vector2.ONE * 1.10, 0.065)
-	pulse.parallel().tween_property(number, "self_modulate", GOLD, 0.065)
-	pulse.tween_property(number, "scale", Vector2.ONE, 0.115)
-	pulse.parallel().tween_property(number, "self_modulate", Color.WHITE, 0.115)
-
-
-## 1. 分别更新绷带和零件数量。
-## 2. 同步零件进度，够制作时点亮按钮。
+## 1. 记录最新零件数。
+## 2. 刷新制作按钮或零件进度。
 func set_supplies(bandages: int, max_bandages: int, parts: int) -> void:
-	# 步骤1：只弹本次变化的数字。
-	_update_number(_bandages, "%d/%d" % [bandages, max_bandages])
-	_update_number(_parts, str(parts))
-	# 步骤2：制作状态没变时只更新进度文字。
+	# 步骤1：零件变化时保留上次数量。
 	if _parts_count != parts:
+		var previous_parts := _parts_count
 		_parts_count = parts
-		var was_ready := _craft_glow.visible
-		_update_craft_glow()
-		if _tab == "装备" and was_ready != _craft_glow.visible:
-			_render()
-		elif _tab == "装备" and _blueprint_progress != null:
-			_update_blueprint_progress(EquipSystem.BLUEPRINTS[_blueprints[0]])
+		# 步骤2：制作条件没变时只更新进度。
+		if _tab == "装备" and _blueprint_progress != null:
+			var bp: Dictionary = EquipSystem.BLUEPRINTS[_blueprints[0]]
+			var cost := int(bp.cost_parts)
+			if (previous_parts >= cost) != (parts >= cost):
+				_render()
+			else:
+				_update_blueprint_progress(bp)
 
 
-## 1. 更新穿戴、背包、属性和制作提示。
+## 1. 更新穿戴、背包和属性。
 ## 2. 如果正在看装备，就原地刷新。
 func set_equipment_state(equipped: Dictionary, bag: Array, stats: Dictionary, on_equip_cb: Callable) -> void:
 	# 步骤1：属性和战斗共用同一份计算结果。
@@ -1239,13 +1018,12 @@ func set_equipment_state(equipped: Dictionary, bag: Array, stats: Dictionary, on
 	_bag = bag
 	_stats = stats
 	_on_equip = on_equip_cb
-	_update_craft_glow()
 	# 步骤2：保留选中格和弹窗位置。
 	if _tab == "装备":
 		_render()
 
 
-## 1. 更新等级、经验、图纸和制作提示。
+## 1. 更新等级、经验和图纸。
 func set_progression_state(level: int, exp_now: int, exp_need: int, blueprints: Array,
 		on_salvage_cb: Callable, on_craft_cb: Callable) -> void:
 	# 步骤1：与背包共用刷新节奏。
@@ -1255,16 +1033,24 @@ func set_progression_state(level: int, exp_now: int, exp_need: int, blueprints: 
 	_blueprints = blueprints
 	_on_salvage = on_salvage_cb
 	_on_craft = on_craft_cb
-	_update_craft_glow()
 	if _tab in ["装备", "训练"]:
 		_render()
 
 
-## 1. 更新各武器大类的熟练度记录，正在看装备或训练页时同步刷新。
+## 1. 对比手持武器档位并保存命中记录。
+## 2. 换档才刷新装备，训练预览结束后再刷新。
 func set_weapon_mastery(mastery: Dictionary) -> void:
-	# 步骤1：保留副本，刷新时不抢走用户正在查看的武器大类。
+	# 步骤1：保存前先比较新旧档位。
+	var tier_changed := false
+	if _tab == "装备":
+		var cls := EquipSystem.get_weapon_class(_equipped.get("weapon", {}))
+		var old_tier := EquipSystem.get_mastery_tier(int(_weapon_mastery.get(cls, 0)))
+		tier_changed = old_tier != EquipSystem.get_mastery_tier(int(mastery.get(cls, 0)))
 	_weapon_mastery = mastery.duplicate()
-	if _tab in ["装备", "训练"]:
+	# 步骤2：悬停时先记下待刷新的命中。
+	if _tab == "训练" and _training_preview_tier >= 0:
+		_training_refresh_pending = true
+	elif tier_changed or _tab == "训练":
 		_render()
 
 
@@ -1284,18 +1070,24 @@ func set_talent_state(current_id: String, talents: Array, on_select_cb: Callable
 
 ## 1. 保存只读档案列表，打开时刷新收集槽。
 func set_archive_state(items: Array) -> void:
-	# 步骤1：只重画已打开的档案页。
+	# 步骤1：只重画路书中已打开的残页索引。
 	_archives = items
-	if _tab == "档案":
+	if _tab == "路书" and _roadbook_subtab == "archive":
 		_render()
 
 
-## 1. 专注整数变化时更新页眉，保留技能进度条。
+## 1. 专注没变时跳过文字更新。
+## 2. 同步页眉和技能页的专注文字。
 func set_skill_focus(current: int, maximum: int) -> void:
-	# 步骤1：自然恢复时只改变化的数字。
-	if current != _shown_focus:
-		_shown_focus = current
-		_focus_label.text = "当前专注 %d / %d" % [current, maximum]
+	# 步骤1：数值没变就直接返回。
+	if current == _shown_focus:
+		return
+	_shown_focus = current
+	# 步骤2：缓存文字，重新打开技能页时复用。
+	_focus_text = "专注 %d / %d" % [_shown_focus, maximum]
+	_focus_label.text = "当前" + _focus_text
+	if _skills_focus_label != null:
+		_skills_focus_label.text = _focus_text
 
 
 ## 1. 保存最新技能数据，供下次打开时读取。
@@ -1340,13 +1132,12 @@ func _update_skill_times() -> void:
 		fill.bg_color = AMBER if charging else (READY_FILL if is_ready else COOLDOWN_FILL)
 
 
-## 1. 同步物资统计牌、地图标题和章节页。
+## 1. 同步零件、地图标题和章节页。
 ## 2. 进度变化时，金色光点轻轻跳一下再收小。
 func update_stats(bandages: int, max_bandages: int, parts: int, kills: int, chapter: int, progress: int) -> void:
 	# 步骤1：只在换章时刷新标题。
 	set_supplies(bandages, max_bandages, parts)
 	var need: int = _needs[chapter]
-	_update_number(_kills, str(kills))
 	_chapter_progress = progress
 	if _chapter != chapter:
 		_chapter = chapter
@@ -1464,8 +1255,6 @@ func _open_card(tab: String) -> void:
 	_dragging = false
 	_tab = tab
 	_last_bag_item_id = -1
-	for i in _badges.size():
-		_badges[i].button_pressed = TABS[i] == tab
 	_layout_popup()
 	_render()
 	if not _popup_win.visible:
@@ -1485,8 +1274,6 @@ func _close_menu() -> void:
 	if _on_ui_click.is_valid():
 		_on_ui_click.call()
 	_dragging = false
-	for badge in _badges:
-		badge.button_pressed = false
 	_fade_popup(false)
 
 
@@ -1521,10 +1308,13 @@ func _clear_children(parent: Control) -> void:
 ## 2. 只创建当前入口的布局。
 func _render(pulse_talent := false) -> void:
 	# 步骤1：移除上一页，避免旧按钮响应点击。
+	_training_preview_tier = -1
+	_training_refresh_pending = false
 	_clear_children(_page)
 	_bag_cells.clear()
 	_comparison = null
 	_blueprint_progress = null
+	_skills_focus_label = null
 	_skill_times.clear()
 	_skill_bars.clear()
 	_chapter_bar = null
@@ -1542,41 +1332,6 @@ func _render(pulse_talent := false) -> void:
 			_render_talents(pulse_talent)
 		"路书":
 			_render_roadbook()
-
-
-## 1. 左栏展示穿戴和九项实时属性。
-## 1. 切换装备箱顶部的“装备背包”与“体能熟练”子页。
-func _switch_equip_subtab(subtab: String) -> void:
-	# 步骤1：重复点击当前子页不重绘。
-	if _equip_subtab == subtab:
-		return
-	if _on_ui_click.is_valid():
-		_on_ui_click.call()
-	_equip_subtab = subtab
-	_sync_equip_subtab_style()
-	if _tab == "装备":
-		_render()
-
-
-## 1. 切换右侧武器熟练度图鉴的近战/远程分组。
-func _switch_mastery_group(group: String) -> void:
-	# 步骤1：点击不同分组时即时刷新卡片。
-	if _mastery_group == group:
-		return
-	if _on_ui_click.is_valid():
-		_on_ui_click.call()
-	_mastery_group = group
-	if _tab == "装备" and _equip_subtab == "growth":
-		_render()
-
-
-## 1. 高亮当前激活的装备箱子页纸标签。
-func _sync_equip_subtab_style() -> void:
-	# 步骤1：选中项用暖黄亮边，未选中保持浅纸底。
-	if _subtab_bag == null or _subtab_growth == null:
-		return
-	_style_window_button(_subtab_bag, _equip_subtab == "bag")
-	_style_window_button(_subtab_growth, _equip_subtab == "growth")
 
 
 ## 1. 渲染装备背包页：左栏穿戴与精简属性，右栏八格背包。
@@ -1904,17 +1659,21 @@ func _render_training() -> void:
 	# 底部加成行（悬停任意档位节点可临时预览该档位加成）
 	var bonus_lbl := _label(_page, Rect2(246, 372, 500, 28), "", 17, TEXT_DARK, true, TextRole.BODY)
 	var update_bonus_text := func(preview_idx: int) -> void:
+		_training_preview_tier = preview_idx
+		if preview_idx < 0 and _training_refresh_pending:
+			_render()
+			return
 		var show_idx := preview_idx if preview_idx >= 0 else (1 if cur_tier == 0 else cur_tier)
 		var td: Dictionary = EquipSystem.MASTERY_TIERS[show_idx]
 		var prefix := ""
 		if preview_idx >= 0 and preview_idx != cur_tier:
 			prefix = "%s后：" % String(td.name)
-		elif cur_tier == 0:
+		elif cur_tier == 0 and preview_idx < 0:
 			prefix = "顺手后："
 		var acc_suffix := ""
 		if EquipSystem.is_ranged_class(_training_cls):
 			var acc_table: Array = EquipSystem.WEAPON_ACCURACY.get(_training_cls, [100, 100, 100, 100, 100])
-			var acc_idx := preview_idx if preview_idx >= 0 else cur_tier
+			var acc_idx := show_idx
 			acc_suffix = "     命中 %d%%" % int(acc_table[clampi(acc_idx, 0, 4)])
 		elif cur_tier == 0 and preview_idx < 0:
 			acc_suffix = "（生疏15%擦伤）"
@@ -2262,11 +2021,14 @@ func _draw_page_lines() -> void:
 			_page.draw_dashed_line(Vector2(0, 173), Vector2(588, 173), line, 1.4, 5.0)
 
 
-## 1. 每行左侧摆图标，中间写名称、消耗和效果。
+## 1. 显示专注余额和各技能消耗、效果。
 ## 2. 右侧保留计时和进度控件，供冷却刷新。
 func _render_skills() -> void:
+	# 步骤1：余额靠右，避开首行计时。
+	_skills_focus_label = _label(_page, Rect2(540, 0, 200, 26), _focus_text, 18, INK, false, TextRole.NUMBER)
+	_skills_focus_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for i in _skills.size():
-		# 步骤1：专注消耗与技能名并排显示。
+		# 步骤1.1：专注消耗与技能名并排显示。
 		var skill: Dictionary = _skills[i]
 		var y := i * 90
 		_add_icon(_page, Vector2(4, y + 13), skill.name, 64)
@@ -2571,8 +2333,8 @@ func _finish_banner() -> void:
 		pending.call()
 
 
-## 1. 检查主窗口内界面占用的区域，拖窗时允许按住统计牌。
-func _over_controls(pos: Vector2, include_tag := true) -> bool:
+## 1. 检查主窗口内界面占用的区域。
+func _over_controls(pos: Vector2) -> bool:
 	# 步骤1：独立弹窗不在主窗口坐标系内，只检查主窗上的极简控件。
 	if _windows.visible and _windows.get_global_rect().has_point(pos):
 		return true
@@ -2582,7 +2344,7 @@ func _over_controls(pos: Vector2, include_tag := true) -> bool:
 		return true
 	if _rail.visible and _rail.get_global_rect().has_point(pos):
 		return true
-	return include_tag and _tag.visible and _tag.get_global_rect().has_point(pos)
+	return false
 
 
 func is_over_player() -> bool:
@@ -2594,12 +2356,13 @@ func is_popup_open() -> bool:
 
 
 func is_pointer_over_ui(include_tag := true) -> bool:
-	return _over_controls(get_viewport().get_mouse_position(), include_tag)
+	return _over_controls(get_viewport().get_mouse_position())
 
 
 ## 1. 只响应单键首次按下，留出组合键。
 ## 2. 数字切页，M 切静音，Esc 收起手账。
-func _handle_shortcut(event: InputEventKey) -> void:
+## 3. 在收到快捷键的窗口标记已处理。
+func _handle_shortcut(event: InputEventKey, target_vp: Viewport = null) -> void:
 	# 步骤1：长按不重复开关，组合键交给其他操作。
 	if not event.pressed or event.echo:
 		return
@@ -2613,7 +2376,11 @@ func _handle_shortcut(event: InputEventKey) -> void:
 		_close_menu()
 	else:
 		return
-	get_viewport().set_input_as_handled()
+	# 步骤3：浮窗和主窗口分别标记已处理。
+	if target_vp != null:
+		target_vp.set_input_as_handled()
+	else:
+		get_viewport().set_input_as_handled()
 
 
 ## 1. 手账收起时也能用快捷键。

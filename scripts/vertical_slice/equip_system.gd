@@ -410,6 +410,7 @@ func serialize(equipped: Dictionary, bag: Array) -> Dictionary:
 
 ## 1. 检查装备字段和编号。
 ## 2. 检查基础属性和词条，将读回的数字转成整数。
+## 3. 恢复破盾标记，兼容旧存档。
 static func _read_item(item: Variant, ids: Dictionary, next_id: int) -> bool:
 	# 步骤1：拒绝重复编号和未知槽位。
 	if not item is Dictionary or not item.has_all(["id", "slot", "quality", "name", "base", "affixes"]):
@@ -433,6 +434,11 @@ static func _read_item(item: Variant, ids: Dictionary, next_id: int) -> bool:
 			if key not in names or typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value < 0 or value != int(value):
 				return false
 			item[group][key] = int(value)
+	# 步骤3：旧重管棒缺少标记时才补上。
+	if item.has("anti_shield"):
+		item["anti_shield"] = bool(item["anti_shield"])
+	elif item.name == "破盾重管棒":
+		item["anti_shield"] = true
 	return true
 
 
