@@ -7,31 +7,47 @@ const EquipSystem := preload("res://scripts/vertical_slice/equip_system.gd")
 const PAPER := Color("#f5ead6")
 const GOLD := Color("#ffda86")
 const BRASS := Color("#d8b16a")
-const MAP_POS := Vector2(18, 16)
-const MAP_SIZE := Vector2(276, 68)
+const MAP_POS := Vector2(20, 18)
+const MAP_SIZE := Vector2(292, 48)
 const PLAYER_ZONE := Rect2(-70, -165, 140, 170)
-const CORNER_ALPHA := 0.62
+const CORNER_ALPHA := 0.42
 const BOSS_BAR_TOP := 14.0
 const BOSS_INTRO_TIME := 0.2
 const STRAP_SIZE := Vector2(102, 468)
 const BADGE_SIZE := Vector2(54, 54)
 const STICKER := Color("#ffe9a8")
-const TABS := ["装备", "技能", "天赋", "章节", "档案"]
+const TABS := ["装备", "训练", "技能", "天赋", "路书"]
 const BADGES := {
 	"装备": preload("res://UI/Assets/UI/Badges/badge_equip.png"),
+	"训练": preload("res://UI/Assets/UI/Badges/badge_talent.png"),
 	"技能": preload("res://UI/Assets/UI/Badges/badge_skill.png"),
 	"天赋": preload("res://UI/Assets/UI/Badges/badge_talent.png"),
-	"章节": preload("res://UI/Assets/UI/Badges/badge_chapter.png"),
-	"档案": preload("res://UI/Assets/UI/Badges/badge_archive.png"),
+	"路书": preload("res://UI/Assets/UI/Badges/badge_chapter.png"),
 }
+const NIGHT_MANUAL_BG := preload("res://UI/Assets/UI/Panels/ui_night_manual_bg.png")
+const STUDY_CLUB_TEX := preload("res://UI/Assets/UI/Weapons/study_club.png")
 const SUITCASE_BG := preload("res://UI/Assets/UI/Panels/ui_suitcase_bg.png")
 const NOTEBOOK_BG := preload("res://UI/Assets/UI/Panels/ui_notebook_bg.png")
 const STRAP_BG := preload("res://UI/Assets/UI/Panels/ui_sidebar_strap.png")
+const HERO_PORTRAIT := preload("res://UI/Assets/Characters/Player/GPT_Aligned/walk/walk_01.png")
+const MELEE_CLASSES := ["club", "axe", "blade", "heavy", "polearm", "shield"]
+const RANGED_CLASSES := ["throw", "bow", "pistol", "smg", "shotgun", "tech"]
+const MASTERY_TIER_COLORS := [
+	Color("#8e8275"), Color("#4e9e68"), Color("#4d89c7"), Color("#8e63b8"), Color("#d48c28"),
+]
+const MANUAL_SIZE := Vector2(800, 500)
+const NAVY_INK := Color("#20263A")
+const OAT_PAPER := Color("#F2E6D0")
+const TEXT_DARK := Color("#272735")
+const TEXT_MUTE := Color("#62594F")
+const PETROL := Color("#366669")
+const RUST_RED := Color("#A63F28")
+const LAMP_GOLD := Color("#E7AE55")
 const NOTEBOOK_SIZE := Vector2(700, 376)
 const SUITCASE_SIZE := Vector2(720, 472)
 const POPUP_TITLES := {
-	"装备": "随身背包 · 装备", "技能": "技能 · 作战手册", "天赋": "天赋 · 生存路线",
-	"章节": "章节 · 公路图册", "档案": "档案 · 感染纪事",
+	"装备": "装备", "训练": "训练", "技能": "技能",
+	"天赋": "天赋", "路书": "路书",
 }
 const TALENT_COLORS := {
 	"melee": Color("#c96b59"), "ranged": Color("#629fb5"),
@@ -110,10 +126,22 @@ var _windows := HBoxContainer.new()
 var _pin: Button
 var _border: Button
 var _mute: Button
+var _pin_active := false
+var _border_active := false
+var _mute_active := false
+var _bookmark := Button.new()
+var _rail := Panel.new()
+var _rail_tip := Label.new()
+var _rail_btns: Array[Button] = []
+var _rail_expanded := false
+var _rail_hide_timer: Timer
+var _map_fill_ratio := 0.0
 var _on_ui_click := Callable()
 var _on_toggle_mute := Callable()
 var _in_corner := false
 var _window_fade: Tween
+var _popup_win := Window.new()
+var _popup_win_placed := false
 var _popup := Panel.new()
 var _popup_fade: Tween
 var _closing := false
@@ -122,6 +150,15 @@ var _heading := Label.new()
 var _focus_label: Label
 var _shown_focus := -1
 var _popup_close: Button
+var _rail_tabs: Array[Button] = []
+var _rail_underline: Node2D
+var _training_cls := ""
+var _training_preview_tier := -1
+var _roadbook_subtab := "chapters"
+var _subtab_bag: Button
+var _subtab_growth: Button
+var _equip_subtab := "bag"
+var _mastery_group := "melee"
 var _page := Control.new()
 var _tab := ""
 var _dragging := false
@@ -209,6 +246,7 @@ func setup(titles: Array, needs: Array, icon: Texture2D, pin: Callable, border: 
 	_crate_hint.reset_size()
 
 	_build_popup()
+	_build_bookmark_rail()
 	_banner.position = Vector2(0, 62)
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -219,16 +257,15 @@ func setup(titles: Array, needs: Array, icon: Texture2D, pin: Callable, border: 
 	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_banner.hide()
 
-	# 步骤3：鼠标离开时仍能看见淡色入口。
+	# 步骤3：左下角只留三枚极简线稿小图标，平时淡显，靠近亮起。
 	_windows.add_theme_constant_override("separation", 6)
 	_windows.modulate.a = CORNER_ALPHA
 	add_child(_windows)
-	_pin = _window_button("置顶", pin, 68)
-	_border = _window_button("桌边透明", border, 92)
-	_mute = _window_button("音效", _click_mute, 68)
+	_pin = _glyph_window_button("pin", pin)
+	_border = _glyph_window_button("window", border)
+	_mute = _glyph_window_button("sound", _click_mute)
 	_set_mute_state(false)
-	# 胶囊留在台沿内，避开入场的鞋底和箱子。
-	_windows.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 7)
+	_windows.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 4)
 	_windows.position.x = 16.0
 	get_window().mouse_exited.connect(_show_windows.bind(false))
 
@@ -279,6 +316,201 @@ func _paper_tag(horizontal: int, vertical: int, radius := 12) -> StyleBoxFlat:
 	return box
 
 
+## 1. 创建左下角无框极简线稿控制图标按钮（图钉 / 叠窗 / 喇叭）。
+func _glyph_window_button(kind: String, action: Callable) -> Button:
+	# 步骤1：保留足够大的点击区，但视觉上不画笨重底框。
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(34, 30)
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for st: String in ["normal", "hover", "pressed", "focus"]:
+		button.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	button.pressed.connect(action)
+	button.draw.connect(_draw_window_glyph.bind(button, kind))
+	_windows.add_child(button)
+	return button
+
+
+## 1. 绘制左下角 20px 极简米白线稿图标，激活时转为路灯黄。
+func _draw_window_glyph(btn: Button, kind: String) -> void:
+	# 步骤1：根据状态选色并在按钮中心绘线。
+	var active := (_pin_active if kind == "pin" else (_border_active if kind == "window" else _mute_active))
+	var col := LAMP_GOLD if active else OAT_PAPER
+	var c := btn.size * 0.5
+	match kind:
+		"pin":
+			btn.draw_line(c + Vector2(-5, -6), c + Vector2(5, -6), col, 1.8, true)
+			btn.draw_line(c + Vector2(-3, -6), c + Vector2(-3, 0), col, 1.6, true)
+			btn.draw_line(c + Vector2(3, -6), c + Vector2(3, 0), col, 1.6, true)
+			btn.draw_line(c + Vector2(-6, 0), c + Vector2(6, 0), col, 1.8, true)
+			btn.draw_line(c + Vector2(0, 0), c + Vector2(0, 7), col, 1.8, true)
+		"window":
+			btn.draw_rect(Rect2(c + Vector2(-7, -5), Vector2(10, 9)), col, false, 1.6)
+			btn.draw_rect(Rect2(c + Vector2(-2, -1), Vector2(10, 9)), col, false, 1.6)
+		"sound":
+			var body := PackedVector2Array([
+				c + Vector2(-7, -3), c + Vector2(-3, -3), c + Vector2(2, -7),
+				c + Vector2(2, 7), c + Vector2(-3, 3), c + Vector2(-7, 3),
+			])
+			btn.draw_polyline(body, col, 1.6, true)
+			btn.draw_line(c + Vector2(-7, -3), c + Vector2(-7, 3), col, 1.6, true)
+			if _mute_active:
+				btn.draw_line(c + Vector2(5, -4), c + Vector2(10, 4), RUST_RED, 1.8, true)
+				btn.draw_line(c + Vector2(10, -4), c + Vector2(5, 4), RUST_RED, 1.8, true)
+			else:
+				btn.draw_arc(c + Vector2(3, 0), 4.0, -0.8, 0.8, 10, col, 1.5, true)
+				btn.draw_arc(c + Vector2(3, 0), 7.5, -0.85, 0.85, 12, col, 1.5, true)
+
+
+## 1. 创建右缘静置暖黄布书签与悬停展开的 5 枚极简线稿竖条。
+func _build_bookmark_rail() -> void:
+	# 步骤1：静置布书签（32x44，贴靠右缘中上部，不挡主角和天空）。
+	_bookmark.size = Vector2(38, 48)
+	_bookmark.focus_mode = Control.FOCUS_NONE
+	_bookmark.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_bookmark.tooltip_text = "值夜手册（悬停或点击展开）"
+	for st: String in ["normal", "hover", "pressed", "focus"]:
+		_bookmark.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	_bookmark.draw.connect(_draw_bookmark)
+	_bookmark.mouse_entered.connect(_set_rail_expanded.bind(true))
+	_bookmark.pressed.connect(_set_rail_expanded.bind(true))
+	add_child(_bookmark)
+
+	# 步骤2：展开后的深靛蓝竖条，纵排 5 枚极简米白线稿入口图标。
+	var rail_box := StyleBoxFlat.new()
+	rail_box.bg_color = Color(NAVY_INK, 0.88)
+	rail_box.border_color = Color(OAT_PAPER, 0.18)
+	rail_box.set_border_width_all(1)
+	rail_box.set_corner_radius_all(16)
+	_rail.add_theme_stylebox_override("panel", rail_box)
+	_rail.size = Vector2(48, 268)
+	_rail.hide()
+	_rail.mouse_entered.connect(_cancel_rail_hide)
+	_rail.mouse_exited.connect(_schedule_rail_hide)
+	add_child(_rail)
+
+	_rail_btns.clear()
+	for i in TABS.size():
+		var tab_name: String = TABS[i]
+		var btn := Button.new()
+		btn.position = Vector2(2, 10 + i * 50)
+		btn.size = Vector2(44, 44)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		for st: String in ["normal", "hover", "pressed", "focus"]:
+			btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		btn.draw.connect(_draw_rail_glyph.bind(btn, i))
+		btn.mouse_entered.connect(_on_rail_btn_hover.bind(i, true))
+		btn.mouse_exited.connect(_on_rail_btn_hover.bind(i, false))
+		btn.pressed.connect(_open_card.bind(tab_name))
+		_rail.add_child(btn)
+		_rail_btns.append(btn)
+
+	# 步骤3：指向图标时左侧弹出的短纸签（如 “训练  2”）。
+	var tip_box := _style(Color("#E9C679", 0.96), 10, 4, 5)
+	tip_box.border_color = INK
+	tip_box.set_border_width_all(1)
+	_rail_tip.add_theme_stylebox_override("normal", tip_box)
+	_format(_rail_tip, 14, INK, TextRole.BODY)
+	_rail_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rail_tip.hide()
+	add_child(_rail_tip)
+
+	_rail_hide_timer = Timer.new()
+	_rail_hide_timer.one_shot = true
+	_rail_hide_timer.wait_time = 0.35
+	_rail_hide_timer.timeout.connect(_set_rail_expanded.bind(false))
+	add_child(_rail_hide_timer)
+	_position_bookmark_rail()
+
+
+func _position_bookmark_rail() -> void:
+	var screen := get_viewport().get_visible_rect().size
+	_bookmark.position = Vector2(screen.x - _bookmark.size.x - 10.0, 178.0)
+	_rail.position = Vector2(screen.x - _rail.size.x - 12.0, 84.0)
+
+
+func _set_rail_expanded(expanded: bool) -> void:
+	_rail_expanded = expanded
+	if is_instance_valid(_rail_hide_timer):
+		_rail_hide_timer.stop()
+	_bookmark.visible = not expanded
+	_rail.visible = expanded
+	if not expanded:
+		_rail_tip.hide()
+	else:
+		for btn in _rail_btns:
+			btn.queue_redraw()
+
+
+func _cancel_rail_hide() -> void:
+	if is_instance_valid(_rail_hide_timer):
+		_rail_hide_timer.stop()
+
+
+func _schedule_rail_hide() -> void:
+	if is_instance_valid(_rail_hide_timer):
+		_rail_hide_timer.start()
+
+
+func _on_rail_btn_hover(idx: int, hovered: bool) -> void:
+	if hovered:
+		_cancel_rail_hide()
+		var btn := _rail_btns[idx]
+		_rail_tip.text = "%s  %d" % [TABS[idx], idx + 1]
+		_rail_tip.reset_size()
+		_rail_tip.position = Vector2(
+			_rail.position.x - _rail_tip.size.x - 10.0,
+			_rail.position.y + btn.position.y + (btn.size.y - _rail_tip.size.y) * 0.5
+		)
+		_rail_tip.show()
+	else:
+		_rail_tip.hide()
+		_schedule_rail_hide()
+	_rail_btns[idx].queue_redraw()
+
+
+func _draw_bookmark() -> void:
+	var poly := PackedVector2Array([
+		Vector2(4, 2), Vector2(34, 2), Vector2(34, 44), Vector2(19, 36), Vector2(4, 44),
+	])
+	_bookmark.draw_colored_polygon(poly, Color("#E5AF4F"))
+	poly.append(poly[0])
+	_bookmark.draw_polyline(poly, INK, 2.0, true)
+	# 小翻开书本线稿
+	var c := Vector2(19, 19)
+	_bookmark.draw_rect(Rect2(c + Vector2(-9, -6), Vector2(9, 12)), INK, false, 1.6)
+	_bookmark.draw_rect(Rect2(c + Vector2(0, -6), Vector2(9, 12)), INK, false, 1.6)
+
+
+func _draw_rail_glyph(btn: Button, idx: int) -> void:
+	var active: bool = String(TABS[idx]) == _tab or btn.is_hovered()
+	var col := LAMP_GOLD if active else Color(OAT_PAPER, 0.88)
+	var c := btn.size * 0.5
+	match idx:
+		0: # 背包
+			btn.draw_rect(Rect2(c + Vector2(-8, -5), Vector2(16, 14)), col, false, 1.8)
+			btn.draw_arc(c + Vector2(0, -5), 5.0, PI, TAU, 12, col, 1.8, true)
+			btn.draw_line(c + Vector2(-8, 1), c + Vector2(8, 1), col, 1.4, true)
+		1: # 交叉训练棍
+			btn.draw_line(c + Vector2(-9, 9), c + Vector2(9, -9), col, 2.2, true)
+			btn.draw_line(c + Vector2(-9, -9), c + Vector2(9, 9), col, 2.2, true)
+		2: # 闪电技能
+			var bolt := PackedVector2Array([
+				c + Vector2(2, -10), c + Vector2(-6, 1), c + Vector2(0, 1),
+				c + Vector2(-2, 10), c + Vector2(6, -1), c + Vector2(0, -1), c + Vector2(2, -10),
+			])
+			btn.draw_polyline(bolt, col, 1.8, true)
+		3: # 枝芽天赋
+			btn.draw_line(c + Vector2(-7, 9), c + Vector2(7, -8), col, 1.8, true)
+			btn.draw_line(c + Vector2(-1, 2), c + Vector2(-7, -3), col, 1.6, true)
+			btn.draw_line(c + Vector2(2, -2), c + Vector2(8, 2), col, 1.6, true)
+			btn.draw_circle(c + Vector2(7, -8), 2.2, col)
+		4: # 翻开路书
+			btn.draw_rect(Rect2(c + Vector2(-10, -7), Vector2(10, 14)), col, false, 1.7)
+			btn.draw_rect(Rect2(c + Vector2(0, -7), Vector2(10, 14)), col, false, 1.7)
+
+
 func _window_button(caption: String, action: Callable, width: int) -> Button:
 	var button := _paper_button(_windows, Rect2(0, 0, width, 30), caption, action, JOURNAL)
 	button.custom_minimum_size = Vector2(width, 30)
@@ -320,51 +552,54 @@ func _row(parent: Control) -> HBoxContainer:
 ## 1. 画一条带转角的街道。
 ## 2. 在上面放章节、进度和移动光点。
 func _build_map() -> void:
-	# 步骤1：先藏好地图，拾取后再展开。
+	# 步骤1：左上角暗蓝墨签（#20263A），极低干扰，点击直达路书。
 	_map.position = MAP_POS
 	_map.size = MAP_SIZE
-	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_map.add_theme_stylebox_override("panel", _paper_box(JOURNAL))
+	_map.mouse_filter = Control.MOUSE_FILTER_STOP
+	_map.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var ink_tag := StyleBoxFlat.new()
+	ink_tag.bg_color = Color(NAVY_INK, 0.82)
+	ink_tag.set_corner_radius_all(6)
+	ink_tag.border_color = Color(OAT_PAPER, 0.10)
+	ink_tag.set_border_width_all(1)
+	_map.add_theme_stylebox_override("panel", ink_tag)
+	_map.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
+			_open_card("路书")
+	)
 	_map.hide()
 	add_child(_map)
-	for point: Vector2 in [Vector2(17, 49), Vector2(72, 49), Vector2(96, 39),
-			Vector2(146, 39), Vector2(168, 51), Vector2(219, 51), Vector2(MAP_SIZE.x - 17, 39)]:
+	for point: Vector2 in [Vector2(14, 38), Vector2(MAP_SIZE.x - 14, 38)]:
 		_route.add_point(point)
 	var street := Node2D.new()
 	street.draw.connect(_draw_street.bind(street))
 	_map.add_child(street)
 
-	# 步骤2：右侧留给计数，标题与数字间隔八像素。
-	_map_count.size = Vector2(78, 21)
+	# 步骤2：单行米白文字 + 右对齐推进数字。
+	_map_count.size = Vector2(82, 22)
 	_map_count.position = Vector2(MAP_SIZE.x - 14 - _map_count.size.x, 8)
 	_map_name.position = Vector2(14, 8)
-	_map_name.size = Vector2(_map_count.position.x - _map_name.position.x - 8, 21)
+	_map_name.size = Vector2(_map_count.position.x - _map_name.position.x - 8, 22)
 	_map_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_format(_map_name, 15, INK, TextRole.TITLE)
-	_format(_map_count, 14, ACCENT, TextRole.NUMBER)
+	_format(_map_name, 16, OAT_PAPER, TextRole.BODY)
+	_format(_map_count, 15, Color(OAT_PAPER, 0.88), TextRole.NUMBER)
 	for label: Label in [_map_name, _map_count]:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_map.add_child(label)
 	_marker.draw.connect(func():
-		_marker.draw_circle(Vector2.ZERO, 10, Color(ACCENT, 0.16), true, -1, true)
-		_marker.draw_circle(Vector2.ZERO, 6, ACCENT, true, -1, true)
-		_marker.draw_circle(Vector2.ZERO, 2.6, GOLD, true, -1, true)
+		_marker.draw_circle(Vector2.ZERO, 6.5, Color(LAMP_GOLD, 0.25), true, -1, true)
+		_marker.draw_circle(Vector2.ZERO, 3.6, LAMP_GOLD, true, -1, true)
 	)
 	_map.add_child(_marker)
 
 
 func _draw_street(street: Node2D) -> void:
-	for x in [MAP_SIZE.x / 3.0, MAP_SIZE.x * 2.0 / 3.0]:
-		street.draw_line(Vector2(x, 3), Vector2(x, 65), Color(SOFT_INK, 0.15), 2)
-		street.draw_line(Vector2(x + 1, 3), Vector2(x + 1, 65), Color(NOTE, 0.8), 1)
-	for i in range(1, _route.point_count):
-		var a := _route.get_point_position(i - 1)
-		var b := _route.get_point_position(i)
-		street.draw_dashed_line(a, b, SOFT_INK, 2.0, 4.0, true, true)
-	for i in [0, 2, 4, 6]:
-		var p := _route.get_point_position(i)
-		street.draw_circle(p, 4.2, INK, true, -1, true)
-		street.draw_circle(p, 2.2, NOTE, true, -1, true)
+	var a := Vector2(14, 38)
+	var b := Vector2(MAP_SIZE.x - 14, 38)
+	street.draw_line(a, b, Color(OAT_PAPER, 0.22), 2.5, true)
+	var fill_x := lerpf(a.x, b.x, _map_fill_ratio)
+	if fill_x > a.x:
+		street.draw_line(a, Vector2(fill_x, 38), LAMP_GOLD, 2.8, true)
 
 
 ## 1. 将地图摊开的起点放在左上角。
@@ -739,50 +974,93 @@ func _draw_tape(surface: Control, center: Vector2, angle: float, tint: Color) ->
 
 
 func _draw_popup() -> void:
-	var cover := SUITCASE_BG if _tab == "装备" else NOTEBOOK_BG
-	_popup.draw_texture_rect(cover, Rect2(Vector2.ZERO, _popup.size), false)
+	_popup.draw_texture_rect(NIGHT_MANUAL_BG, Rect2(Vector2.ZERO, _popup.size), false)
 
 
-## 1. 使用素材自带的边框，标题栏可拖动。
-## 2. 给各页留独立绘制区，窗口缩放时重新定位。
+## 1. 创建独立系统浮窗承载 800x500 统一值夜手册，不遮挡主战斗画面。
+## 2. 顶栏靛蓝帆布排五枚无框页签与关闭钮，按住空白或夹扣可拖窗。
 func _build_popup() -> void:
-	# 步骤1：关闭按钮独立接收点击。
+	# 步骤1：关闭子窗嵌入，把弹窗放进透明无边框独立窗口。
+	get_tree().root.gui_embed_subwindows = false
+	_popup_win.borderless = true
+	_popup_win.transparent = true
+	_popup_win.transparent_bg = true
+	_popup_win.unresizable = true
+	_popup_win.always_on_top = get_window().always_on_top
+	_popup_win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	_popup_win.visible = false
+	_popup_win.close_requested.connect(_close_menu)
+	_popup_win.window_input.connect(_on_popup_window_input)
+	add_child(_popup_win)
+
 	_popup.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_popup.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_popup.draw.connect(_draw_popup)
 	_popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	_popup.position = Vector2.ZERO
+	_popup.scale = Vector2.ONE
+	_popup.size = MANUAL_SIZE
 	_popup.hide()
-	add_child(_popup)
-	_header.position = Vector2(8, 8)
+	_popup_win.add_child(_popup)
+
+	# 步骤2：顶栏排 5 个无框页签 + 暖橘红手绘下划线 + 右上角极简关闭钮。
+	_header.position = Vector2.ZERO
+	_header.size = Vector2(MANUAL_SIZE.x, 52)
 	_header.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_header.mouse_filter = Control.MOUSE_FILTER_STOP
 	_header.mouse_default_cursor_shape = Control.CURSOR_MOVE
 	_header.gui_input.connect(_drag_header)
 	_popup.add_child(_header)
-	_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_heading.hide()
 	_header.add_child(_heading)
-	_focus_label = _label(_header, Rect2(372, 9, 186, 28), "", 16, GOLD, true, TextRole.NUMBER)
-	_focus_label.add_theme_stylebox_override("normal", _style(Color(INK, 0.88), 6, 0, 12))
+	_focus_label = _label(_header, Rect2(600, 12, 140, 26), "", 14, LAMP_GOLD, true, TextRole.NUMBER)
 	_focus_label.hide()
+
+	_rail_tabs.clear()
+	for i in TABS.size():
+		var tab_name: String = TABS[i]
+		var btn := Button.new()
+		btn.text = tab_name
+		btn.position = Vector2(140 + i * 106, 6)
+		btn.size = Vector2(96, 38)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn.tooltip_text = "%s（快捷键 %d）" % [tab_name, i + 1]
+		btn.add_theme_font_override("font", BODY_FONT)
+		btn.add_theme_font_size_override("font_size", 21)
+		for st: String in ["normal", "hover", "pressed", "focus"]:
+			btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		btn.add_theme_color_override("font_color", Color(OAT_PAPER, 0.78))
+		btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+		btn.add_theme_color_override("font_pressed_color", LAMP_GOLD)
+		btn.pressed.connect(_open_card.bind(tab_name))
+		_header.add_child(btn)
+		_rail_tabs.append(btn)
+
+	_rail_underline = Node2D.new()
+	_rail_underline.draw.connect(_draw_rail_underline)
+	_header.add_child(_rail_underline)
+
 	_popup_close = Button.new()
 	_popup_close.text = "×"
-	_popup_close.tooltip_text = "Esc · 收起手账"
+	_popup_close.tooltip_text = "Esc · 收起手册"
 	_popup_close.focus_mode = Control.FOCUS_NONE
 	_popup_close.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_popup_close.add_theme_font_override("font", NUM_FONT)
-	_popup_close.add_theme_font_size_override("font_size", 24)
-	for state: String in ["normal", "hover", "pressed"]:
-		var disc := _style(INK if state == "normal" else BODY_INK, 0, 0, 17)
-		disc.set_border_width_all(2)
-		_popup_close.add_theme_stylebox_override(state, disc)
-	for state: String in ["font_color", "font_hover_color", "font_pressed_color"]:
-		_popup_close.add_theme_color_override(state, NOTE)
-	_popup_close.size = Vector2(34, 34)
+	_popup_close.add_theme_font_size_override("font_size", 26)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		_popup_close.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	_popup_close.add_theme_color_override("font_color", Color(OAT_PAPER, 0.80))
+	_popup_close.add_theme_color_override("font_hover_color", Color("#ffffff"))
+	_popup_close.add_theme_color_override("font_pressed_color", LAMP_GOLD)
+	_popup_close.position = Vector2(MANUAL_SIZE.x - 46, 6)
+	_popup_close.size = Vector2(36, 38)
 	_popup_close.pressed.connect(_close_menu)
 	_header.add_child(_popup_close)
 
-	# 步骤2：内容区不拦截子按钮的点击。
+	# 步骤3：统一燕麦纸内容区（左右各留 24px，底部 24px）。
+	_page.position = Vector2(24, 66)
+	_page.size = Vector2(752, 410)
 	_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_page.draw.connect(_draw_page_lines)
 	_popup.add_child(_page)
@@ -790,43 +1068,63 @@ func _build_popup() -> void:
 	_fit_hud()
 
 
-## 1. 按下左键记住鼠标与窗角的距离。
-## 2. 拖动时按视口坐标移动，松手停止。
+## 1. 在顶栏当前选中页签下方画一笔暖橘红手绘下划线。
+func _draw_rail_underline() -> void:
+	# 步骤1：找到当前页签位置，画微斜的一笔笔刷线。
+	var idx := TABS.find(_tab)
+	if idx < 0 or idx >= _rail_tabs.size():
+		return
+	var btn := _rail_tabs[idx]
+	var x0 := btn.position.x + 14.0
+	var x1 := btn.position.x + btn.size.x - 14.0
+	var y0 := btn.position.y + btn.size.y - 1.0
+	_rail_underline.draw_line(Vector2(x0, y0 + 1.5), Vector2(x1, y0 - 1.5), Color("#D85B36"), 3.2, true)
+	_rail_underline.draw_line(Vector2(x0 + 6.0, y0 + 3.0), Vector2(x1 - 8.0, y0 + 0.5), Color("#E78B48", 0.72), 1.6, true)
+
+
+## 1. 按住标题栏直接调用系统窗口拖动，可拖到桌面任意位置。
 func _drag_header(event: InputEvent) -> void:
-	# 步骤1：只从标题栏开始拖动。
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_dragging = event.pressed
-		_drag_offset = get_viewport().get_mouse_position() - _popup.position
-	# 步骤2：鼠标移出标题栏也能继续拖动。
-	elif event is InputEventMouseMotion and _dragging:
-		_dragging = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
-		if _dragging:
-			_move_popup(get_viewport().get_mouse_position() - _drag_offset)
+	# 步骤1：交给操作系统原生拖窗，支持跨屏移动。
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		_popup_win.start_drag()
 
 
-func _move_popup(pos: Vector2) -> void:
-	var bounds := Vector2(_menu.position.x - 12, get_viewport().get_visible_rect().size.y)
-	var limit := bounds - _popup.size * _popup.scale
-	_popup.position = pos.clamp(Vector2.ZERO, limit.max(Vector2.ZERO))
+## 1. 首次打开独立窗口时，优先停在主战斗窗口上方，不遮挡战斗画面。
+func _place_popup_window() -> void:
+	# 步骤1：根据主窗口位置计算不重叠的初始坐标，并限制在当前屏幕内。
+	var main_win := get_window()
+	var usable := DisplayServer.screen_get_usable_rect(main_win.current_screen)
+	var win_sz := _popup_win.size
+	var x := main_win.position.x + int((main_win.size.x - win_sz.x) * 0.5)
+	var y := main_win.position.y - win_sz.y - 12
+	if y < usable.position.y:
+		y = main_win.position.y + main_win.size.y + 12
+	if y + win_sz.y > usable.end.y:
+		x = main_win.position.x - win_sz.x - 12
+		if x < usable.position.x:
+			x = main_win.position.x + main_win.size.x + 12
+		y = main_win.position.y + int((main_win.size.y - win_sz.y) * 0.5)
+	x = clampi(x, usable.position.x, maxi(usable.position.x, usable.end.x - win_sz.x))
+	y = clampi(y, usable.position.y, maxi(usable.position.y, usable.end.y - win_sz.y))
+	_popup_win.position = Vector2i(x, y)
+	_popup_win_placed = true
+
+
+## 1. 独立窗口内按 Esc 或数字键时复用同一套快捷键。
+func _on_popup_window_input(event: InputEvent) -> void:
+	# 步骤1：只把键盘事件转给快捷键处理。
+	if event is InputEventKey:
+		_handle_shortcut(event)
 
 
 ## 1. 挂带靠右居中，顶部让开统计牌。
-## 2. 缩放弹窗，给挂带留出点击空间。
-## 2.1. 拖动中缩放时，重新记录鼠标偏移。
 func _fit_hud() -> void:
-	# 步骤1：上下各留出统计牌的高度。
+	# 步骤1：上下各留出统计牌的高度，独立窗口不再依赖主窗缩放。
 	var screen := get_viewport().get_visible_rect().size
 	_menu.scale = Vector2.ONE * clampf((screen.y - 124) / STRAP_SIZE.y, 0.1, 1.0)
 	var strap := STRAP_SIZE * _menu.scale
 	_menu.position = Vector2(screen.x - strap.x - 16, (screen.y - strap.y) * 0.5)
-	# 步骤2：拖过的弹窗仍留在可见范围内。
-	if _popup.visible:
-		var ratio := Vector2(_menu.position.x - 12, screen.y) / _popup.size
-		_popup.scale = Vector2.ONE * clampf(minf(ratio.x, ratio.y), 0.01, 1.0)
-		_move_popup(_popup.position)
-		# 步骤2.1：按调整后的窗角继续拖动。
-		if _dragging:
-			_drag_offset = get_viewport().get_mouse_position() - _popup.position
+	_position_bookmark_rail()
 
 
 ## 1. 鼠标在可见箱面上才显示纸条，避开手账。
@@ -958,15 +1256,15 @@ func set_progression_state(level: int, exp_now: int, exp_need: int, blueprints: 
 	_on_salvage = on_salvage_cb
 	_on_craft = on_craft_cb
 	_update_craft_glow()
-	if _tab == "装备":
+	if _tab in ["装备", "训练"]:
 		_render()
 
 
-## 1. 更新各武器大类的熟练度记录，正在看装备页时同步刷新。
+## 1. 更新各武器大类的熟练度记录，正在看装备或训练页时同步刷新。
 func set_weapon_mastery(mastery: Dictionary) -> void:
-	# 步骤1：保留副本用于武器卡片和悬停提示展示。
+	# 步骤1：保留副本，刷新时不抢走用户正在查看的武器大类。
 	_weapon_mastery = mastery.duplicate()
-	if _tab == "装备":
+	if _tab in ["装备", "训练"]:
 		_render()
 
 
@@ -1052,18 +1350,22 @@ func update_stats(bandages: int, max_bandages: int, parts: int, kills: int, chap
 	_chapter_progress = progress
 	if _chapter != chapter:
 		_chapter = chapter
-		_fit_text(_map_name, "Ch%d  %s" % [chapter + 1, _titles[chapter]], 15)
+		_fit_text(_map_name, "%02d  %s" % [chapter + 1, _titles[chapter]], 16)
 		_move_marker(0.0)
-		if _tab == "章节":
+		if _tab == "路书":
 			_render()
-	elif _tab == "章节":
+	elif _tab == "路书" and _roadbook_subtab == "chapters":
 		_update_chapter_progress()
 
 	# 步骤2：光点沿街道前进，逐渐收回原大小。
 	var count := "%d / %d" % [progress, need]
+	_map_fill_ratio = clampf(float(progress) / maxf(1.0, float(need)), 0.0, 1.0)
+	for ch in _map.get_children():
+		if ch is Node2D and ch != _marker:
+			ch.queue_redraw()
 	if _map_count.text == count:
 		return
-	_fit_text(_map_count, count, 14)
+	_fit_text(_map_count, count, 15)
 	var distance := _route.get_baked_length() * clampf(float(progress) / need, 0.0, 1.0)
 	if _travel:
 		_travel.kill()
@@ -1074,12 +1376,15 @@ func update_stats(bandages: int, max_bandages: int, parts: int, kills: int, chap
 
 ## 1. 显示当前窗口状态，悬停说明点击效果。
 func set_window_state(pinned: bool, desktop_transparent: bool) -> void:
-	# 步骤1：按钮文字和边框都跟随实际状态。
-	_pin.text = "已置顶" if pinned else "置顶"
-	_pin.tooltip_text = "窗口已置顶，点击取消置顶" if pinned else "点击让窗口保持在最上层"
-	_style_window_button(_pin, pinned)
-	_border.tooltip_text = "点击恢复暗景窗口，拖动空白处可移动" if desktop_transparent else "点击隐藏天空和边框，并置顶窗口"
-	_style_window_button(_border, desktop_transparent)
+	# 步骤1：线稿图标变色提示激活状态，同步独立浮窗置顶。
+	_pin_active = pinned
+	_border_active = desktop_transparent
+	_pin.tooltip_text = "取消窗口置顶" if pinned else "置顶窗口"
+	_border.tooltip_text = "恢复暗景窗口" if desktop_transparent else "切换桌边透明"
+	_pin.queue_redraw()
+	_border.queue_redraw()
+	if is_instance_valid(_popup_win):
+		_popup_win.always_on_top = pinned
 
 
 ## 1. 绑定按钮音效和左下角静音开关。
@@ -1089,12 +1394,12 @@ func set_audio_callbacks(on_click: Callable, on_toggle_mute: Callable) -> void:
 	_on_toggle_mute = on_toggle_mute
 
 
-## 1. 同步静音文字、快捷键提示和边色。
+## 1. 同步静音图标状态与提示文字。
 func _set_mute_state(is_muted: bool) -> void:
-	# 步骤1：静音时点亮胶囊。
-	_mute.text = "已静音" if is_muted else "音效"
-	_mute.tooltip_text = "已静音，点击或按 M 恢复音效" if is_muted else "音效已开启，点击或按 M 静音"
-	_style_window_button(_mute, is_muted)
+	# 步骤1：静音时画红色斜杠并更新悬停提示。
+	_mute_active = is_muted
+	_mute.tooltip_text = "恢复音效（M）" if is_muted else "关闭音效（M）"
+	_mute.queue_redraw()
 
 
 ## 1. 点击和按 M 都按实际静音结果更新按钮。
@@ -1122,32 +1427,26 @@ func _show_windows(inside: bool) -> void:
 	_window_fade.tween_property(_windows, "modulate:a", 1.0 if inside else CORNER_ALPHA, 0.2)
 
 
-## 1. 旅行箱沿用原有提手和帆布标题。
-## 2. 活页本标题和关闭钮避开铆钉及书签。
+## 1. 统一 800x500 值夜手册尺寸，高亮当前顶栏页签并重绘下划线。
 func _layout_popup() -> void:
-	_heading.text = POPUP_TITLES[_tab]
-	_focus_label.visible = _tab == "技能"
-	# 步骤1：右上角让开黄铜包角。
-	if _tab == "装备":
-		_popup.size = SUITCASE_SIZE
-		_header.size = Vector2(_popup.size.x - 16, 100)
-		_heading.position = Vector2(34, 68)
-		_heading.size = Vector2(156, 30)
-		_format(_heading, 20, INK, TextRole.TITLE)
-		_popup_close.position = Vector2(642, 66)
-		_page.position = Vector2(32, 80)
-		_page.size = Vector2(652, 358)
-	# 步骤2：铭牌中心在底图的 (235, 40)。
-	else:
-		_popup.size = NOTEBOOK_SIZE
-		_header.size = Vector2(_popup.size.x - 16, 52)
-		_heading.position = Vector2(72, 1)
-		_heading.size = Vector2(184, 40)
-		_format(_heading, 21, NOTE, TextRole.TITLE)
-		_heading.add_theme_color_override("font_outline_color", Color("#113935"))
-		_popup_close.position = Vector2(609, 9)
-		_page.position = Vector2(72, 65)
-		_page.size = Vector2(588, 270)
+	# 步骤1：所有页面共用同一个外框与关闭按钮位置。
+	_popup.size = MANUAL_SIZE
+	_popup.position = Vector2.ZERO
+	_popup.scale = Vector2.ONE
+	_header.position = Vector2.ZERO
+	_header.size = Vector2(MANUAL_SIZE.x, 52)
+	_page.position = Vector2(24, 66)
+	_page.size = Vector2(752, 410)
+	_focus_label.visible = false
+	for i in _rail_tabs.size():
+		var active: bool = String(TABS[i]) == _tab
+		_rail_tabs[i].add_theme_color_override("font_color", OAT_PAPER if active else Color(OAT_PAPER, 0.65))
+	if is_instance_valid(_rail_underline):
+		_rail_underline.queue_redraw()
+	var win_sz := Vector2i(MANUAL_SIZE)
+	_popup_win.title = "桌边末日 · %s" % POPUP_TITLES.get(_tab, _tab)
+	_popup_win.size = win_sz
+	_popup_win.content_scale_size = win_sz
 	_popup.queue_redraw()
 
 
@@ -1169,13 +1468,12 @@ func _open_card(tab: String) -> void:
 		_badges[i].button_pressed = TABS[i] == tab
 	_layout_popup()
 	_render()
-	if not _popup.visible:
+	if not _popup_win.visible:
 		_popup.modulate.a = 0.0
+		if not _popup_win_placed:
+			_place_popup_window()
+		_popup_win.show()
 	_popup.show()
-	# 步骤3：先按窗口大小定位，再淡入。
-	_fit_hud()
-	var height := get_viewport().get_visible_rect().size.y
-	_move_popup(Vector2(40, (height - _popup.size.y * _popup.scale.y) * 0.5))
 	_fade_popup(true)
 
 
@@ -1207,6 +1505,7 @@ func _fade_popup(opening: bool) -> void:
 	if _closing:
 		_popup_fade.tween_callback(func():
 			_popup.hide()
+			_popup_win.hide()
 			_tab = ""
 			_closing = false
 		)
@@ -1235,20 +1534,54 @@ func _render(pulse_talent := false) -> void:
 	match _tab:
 		"装备":
 			_render_equipment()
+		"训练":
+			_render_training()
 		"技能":
 			_render_skills()
 		"天赋":
 			_render_talents(pulse_talent)
-		"章节":
-			_render_chapters()
-		"档案":
-			_render_archive()
+		"路书":
+			_render_roadbook()
 
 
 ## 1. 左栏展示穿戴和九项实时属性。
-## 2. 右栏排列八格背包，恢复选中格。
+## 1. 切换装备箱顶部的“装备背包”与“体能熟练”子页。
+func _switch_equip_subtab(subtab: String) -> void:
+	# 步骤1：重复点击当前子页不重绘。
+	if _equip_subtab == subtab:
+		return
+	if _on_ui_click.is_valid():
+		_on_ui_click.call()
+	_equip_subtab = subtab
+	_sync_equip_subtab_style()
+	if _tab == "装备":
+		_render()
+
+
+## 1. 切换右侧武器熟练度图鉴的近战/远程分组。
+func _switch_mastery_group(group: String) -> void:
+	# 步骤1：点击不同分组时即时刷新卡片。
+	if _mastery_group == group:
+		return
+	if _on_ui_click.is_valid():
+		_on_ui_click.call()
+	_mastery_group = group
+	if _tab == "装备" and _equip_subtab == "growth":
+		_render()
+
+
+## 1. 高亮当前激活的装备箱子页纸标签。
+func _sync_equip_subtab_style() -> void:
+	# 步骤1：选中项用暖黄亮边，未选中保持浅纸底。
+	if _subtab_bag == null or _subtab_growth == null:
+		return
+	_style_window_button(_subtab_bag, _equip_subtab == "bag")
+	_style_window_button(_subtab_growth, _equip_subtab == "growth")
+
+
+## 1. 渲染装备背包页：左栏穿戴与精简属性，右栏八格背包。
 func _render_equipment() -> void:
-	# 步骤1：穿戴槽下方用三行三列显示属性。
+	# 步骤1：左栏穿戴+精简属性，右栏八格背包。
 	# 底图缝线在窗内横坐标 315～328，左栏到 302。
 	_label(_page, Rect2(202, 0, 68, 22), "已穿戴", 16, INK, true, TextRole.TITLE)
 	var y := 32
@@ -1256,10 +1589,11 @@ func _render_equipment() -> void:
 		_worn_card(y, slot, _equipped[slot])
 		y += 69
 	_label(_page, Rect2(0, 239, 80, 22), "实时属性", 16, INK, false, TextRole.TITLE)
-	var lv_text := "体能 Lv.%d  %d/%d" % [_player_level, _player_exp, _player_exp_need]
-	var lv_lbl := _fixed_label(_page, Rect2(84, 239, 186, 22), lv_text, 14, ACCENT, true, TextRole.NUMBER)
-	lv_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
-	lv_lbl.tooltip_text = "体能 Lv.%d\n升级提升：爆发(攻击/暴伤)、速度(攻速)、耐力(冷却)\n生命上限来自防具、饰品与生存天赋" % _player_level
+	var lv_text := "体能 Lv.%d" % _player_level
+	var lv_btn := _paper_button(_page, Rect2(146, 236, 124, 24), "%s · 训练→" % lv_text,
+		_open_card.bind("训练"), STICKER)
+	lv_btn.add_theme_font_size_override("font_size", 12)
+	lv_btn.tooltip_text = "查看体能成长条与 12 大类武器熟练度"
 	var values := [
 		["生命", "%d" % _stats.max_hp], ["攻击", "%d" % _stats.atk], ["防御", "%d" % _stats.def],
 		["暴击", "%d%%" % _stats.crit], ["暴伤", "%d%%" % _stats.crit_dmg], ["攻速", "%.2fx" % _stats.atk_speed],
@@ -1271,7 +1605,7 @@ func _render_equipment() -> void:
 		_label(cell, Rect2(4, 0, 28, 26), values[i][0], 12, SOFT_INK, true)
 		_fixed_label(cell, Rect2(32, 0, 50, 26), values[i][1], 15, ACCENT, true, TextRole.NUMBER)
 
-	# 步骤2：装备被移出背包后，越界就选第一格。
+	# 步骤3：装备被移出背包后，越界就选第一格。
 	_label(_page, Rect2(BAG_X, 0, 42, 22), "背包", 16, INK, false, TextRole.TITLE)
 	var count := "%d / %d" % [_bag.size(), EquipSystem.BAG_LIMIT]
 	_label(_page, Rect2(BAG_X + 42, 0, 90, 22), count, 16, ACCENT, false, TextRole.NUMBER)
@@ -1286,6 +1620,379 @@ func _render_equipment() -> void:
 	if has_bp:
 		_render_blueprint_bar(String(_blueprints[0]))
 	_select_slot(_selected_slot if _selected_slot < _bag.size() else 0)
+
+
+## 1. 渲染路书页：顶部切换“沿途路线”与“残页索引”，复用现有章节与档案。
+func _render_roadbook() -> void:
+	# 步骤1：顶部两个极简文字子页签。
+	var sub_row := [
+		{"id": "chapters", "name": "沿途路线", "x": 0.0},
+		{"id": "archive", "name": "残页索引", "x": 112.0},
+	]
+	for item in sub_row:
+		var btn := Button.new()
+		btn.text = String(item.name)
+		btn.position = Vector2(float(item.x), 0)
+		btn.size = Vector2(96, 30)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn.add_theme_font_override("font", BODY_FONT)
+		btn.add_theme_font_size_override("font_size", 18)
+		for st: String in ["normal", "hover", "pressed", "focus"]:
+			btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		var active := _roadbook_subtab == String(item.id)
+		btn.add_theme_color_override("font_color", TEXT_DARK if active else TEXT_MUTE)
+		btn.pressed.connect(func():
+			if _roadbook_subtab != String(item.id):
+				if _on_ui_click.is_valid():
+					_on_ui_click.call()
+				_roadbook_subtab = String(item.id)
+				_render()
+		)
+		_page.add_child(btn)
+	var line := Node2D.new()
+	line.draw.connect(func():
+		var ux := 4.0 if _roadbook_subtab == "chapters" else 116.0
+		line.draw_line(Vector2(ux, 30), Vector2(ux + 82, 28.5), Color("#D85B36"), 2.5, true)
+		line.draw_line(Vector2(0, 36), Vector2(752, 36), Color(TEXT_DARK, 0.16), 1.0)
+	)
+	_page.add_child(line)
+	# 步骤2：按子页渲染现有章节或档案，并下移让出顶栏。
+	var holder := Control.new()
+	holder.position = Vector2(0, 44)
+	holder.size = Vector2(752, 360)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(holder)
+	var saved_page := _page
+	_page = holder
+	if _roadbook_subtab == "chapters":
+		_render_chapters()
+	else:
+		_render_archive()
+	_page = saved_page
+
+
+## 1. 渲染新版“训练”页：顶部体能累计贡献，左下 6 行武器目录，右下选中武器大横画与 5 档刻度。
+func _render_training() -> void:
+	# 步骤1：首次打开训练页时默认选中当前手持武器的大类，浏览时不抢走焦点。
+	var active_cls := EquipSystem.get_weapon_class(_equipped.get("weapon", {}))
+	if _training_cls.is_empty():
+		_training_cls = active_cls
+		_mastery_group = "ranged" if _training_cls in RANGED_CLASSES else "melee"
+
+	# 步骤2：顶部体能栏（高 92）：圆形主角头像、体能等级、蓝绿经验线与三项累计贡献。
+	var portrait_ring := Control.new()
+	portrait_ring.position = Vector2(8, 4)
+	portrait_ring.size = Vector2(80, 80)
+	portrait_ring.mouse_filter = Control.MOUSE_FILTER_PASS
+	portrait_ring.tooltip_text = "体能 Lv.%d\n升级提升：爆发(攻击/暴伤)、速度(攻速)、耐力(冷却)\n生命上限来自防具、饰品与生存天赋" % _player_level
+	var portrait := TextureRect.new()
+	portrait.texture = HERO_PORTRAIT
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.position = Vector2(4, 4)
+	portrait.size = Vector2(72, 72)
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait_ring.add_child(portrait)
+	var ring_draw := Node2D.new()
+	ring_draw.draw.connect(func():
+		ring_draw.draw_arc(Vector2(40, 40), 39.0, 0.0, TAU, 48, TEXT_DARK, 2.4, true)
+		ring_draw.draw_arc(Vector2(40, 40), 36.0, 0.0, TAU, 48, Color(TEXT_DARK, 0.25), 1.0, true)
+	)
+	portrait_ring.add_child(ring_draw)
+	_page.add_child(portrait_ring)
+
+	_label(_page, Rect2(104, 6, 130, 30), "体能 Lv.%d" % _player_level, 24, TEXT_DARK, false, TextRole.BODY)
+	_label(_page, Rect2(104, 38, 130, 22), "%d / %d" % [_player_exp, _player_exp_need], 16, TEXT_MUTE, false, TextRole.NUMBER)
+	var exp_ratio := clampf(float(_player_exp) / maxf(1.0, float(_player_exp_need)), 0.0, 1.0)
+	var exp_line := Node2D.new()
+	exp_line.draw.connect(func():
+		var r := Rect2(104, 66, 136, 9)
+		exp_line.draw_rect(r, Color(OAT_PAPER, 0.9), true)
+		if exp_ratio > 0.0:
+			exp_line.draw_rect(Rect2(r.position.x + 1, r.position.y + 1, maxf(4.0, (r.size.x - 2.0) * exp_ratio), r.size.y - 2.0), PETROL, true)
+		exp_line.draw_rect(r, Color(TEXT_DARK, 0.72), false, 1.4)
+		# 顶部体能区竖分隔线和底部手绘横分隔线
+		exp_line.draw_line(Vector2(264, 14), Vector2(264, 78), Color(TEXT_DARK, 0.18), 1.0)
+		exp_line.draw_line(Vector2(0, 96), Vector2(752, 96), Color(TEXT_DARK, 0.22), 1.2)
+		# 下半区左右竖折痕
+		exp_line.draw_line(Vector2(224, 110), Vector2(224, 404), Color(TEXT_DARK, 0.16), 1.0)
+	)
+	_page.add_child(exp_line)
+
+	var bonus_lv := maxi(_player_level - 1, 0)
+	var atk_add := bonus_lv * EquipSystem.LEVEL_ATK_STEP
+	var cdmg_add := bonus_lv * EquipSystem.LEVEL_CRIT_DMG_STEP
+	var spd_add := float(bonus_lv) * EquipSystem.LEVEL_SPEED_STEP * 100.0
+	var cdr_add := floori(float(bonus_lv) / 2.0)
+	var phys_cols := [
+		{"x": 284.0, "w": 182.0, "title": "爆发", "val": "攻击 +%d   暴伤 +%d%%" % [atk_add, cdmg_add]},
+		{"x": 476.0, "w": 124.0, "title": "速度", "val": "攻速 +%.1f%%" % spd_add},
+		{"x": 608.0, "w": 144.0, "title": "耐力", "val": "冷却缩减 +%d%%" % cdr_add},
+	]
+	for col in phys_cols:
+		_label(_page, Rect2(float(col.x), 12, float(col.w), 28), String(col.title), 21, TEXT_DARK, true, TextRole.BODY)
+		_fixed_label(_page, Rect2(float(col.x), 44, float(col.w), 24), String(col.val), 15, TEXT_MUTE, true, TextRole.BODY)
+
+	# 步骤3：下半左栏（宽 212）近战/远程切换 + 6 行极简武器目录。
+	var group_items := [
+		{"id": "melee", "label": "近战", "x": 16.0},
+		{"id": "ranged", "label": "远程", "x": 102.0},
+	]
+	for g in group_items:
+		var gbtn := Button.new()
+		gbtn.text = String(g.label)
+		gbtn.position = Vector2(float(g.x), 104)
+		gbtn.size = Vector2(68, 30)
+		gbtn.focus_mode = Control.FOCUS_NONE
+		gbtn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		gbtn.add_theme_font_override("font", BODY_FONT)
+		gbtn.add_theme_font_size_override("font_size", 19)
+		for st: String in ["normal", "hover", "pressed", "focus"]:
+			gbtn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		var g_active := _mastery_group == String(g.id)
+		gbtn.add_theme_color_override("font_color", TEXT_DARK if g_active else TEXT_MUTE)
+		gbtn.pressed.connect(func():
+			if _mastery_group != String(g.id):
+				if _on_ui_click.is_valid():
+					_on_ui_click.call()
+				_mastery_group = String(g.id)
+				var list: Array = MELEE_CLASSES if _mastery_group == "melee" else RANGED_CLASSES
+				if _training_cls not in list:
+					_training_cls = String(list[0])
+				_training_preview_tier = -1
+				_render()
+		)
+		_page.add_child(gbtn)
+
+	var group_ul := Node2D.new()
+	group_ul.draw.connect(func():
+		var ux := 22.0 if _mastery_group == "melee" else 108.0
+		group_ul.draw_line(Vector2(ux, 134), Vector2(ux + 54, 132.5), Color("#D85B36"), 2.6, true)
+		group_ul.draw_line(Vector2(6, 139), Vector2(210, 139), Color(TEXT_DARK, 0.14), 1.0)
+	)
+	_page.add_child(group_ul)
+
+	var classes: Array = MELEE_CLASSES if _mastery_group == "melee" else RANGED_CLASSES
+	for i in classes.size():
+		var cls_id: String = classes[i]
+		var mv := EquipSystem.get_mastery_view({"weapon_class": cls_id}, _weapon_mastery)
+		var selected := cls_id == _training_cls
+		var equipped_now := cls_id == active_cls
+		var row_btn := Button.new()
+		row_btn.position = Vector2(2, 144 + i * 43)
+		row_btn.size = Vector2(212, 40)
+		row_btn.focus_mode = Control.FOCUS_NONE
+		row_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		for st: String in ["normal", "hover", "pressed", "focus"]:
+			row_btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		row_btn.draw.connect(func():
+			if selected:
+				row_btn.draw_rect(Rect2(14, 4, 194, 32), Color("#E8D39B", 0.58), true)
+				var tri := PackedVector2Array([Vector2(3, 14), Vector2(11, 20), Vector2(3, 26)])
+				row_btn.draw_colored_polygon(tri, TEXT_DARK)
+			if equipped_now:
+				row_btn.draw_circle(Vector2(202, 20), 3.2, RUST_RED)
+			_draw_weapon_silhouette(row_btn, cls_id, Vector2(34, 20), 1.0, TEXT_DARK if selected else Color(TEXT_DARK, 0.78))
+		)
+		row_btn.pressed.connect(func():
+			if _training_cls != cls_id:
+				if _on_ui_click.is_valid():
+					_on_ui_click.call()
+				_training_cls = cls_id
+				_training_preview_tier = -1
+				_render()
+		)
+		_page.add_child(row_btn)
+		_label(row_btn, Rect2(56, 7, 94, 26), String(mv.class_name), 17, TEXT_DARK if selected else Color(TEXT_DARK, 0.85), false, TextRole.BODY)
+		_label(row_btn, Rect2(148, 8, 46, 24), String(mv.tier_name), 14, TEXT_MUTE, true, TextRole.BODY)
+
+	# 步骤4：下半右栏（x=242..752）只聚焦当前选中武器：大标题、倾斜红印章、差值句、武器大横画、五档刻度。
+	var cur_mv := EquipSystem.get_mastery_view({"weapon_class": _training_cls}, _weapon_mastery)
+	var cur_tier := int(cur_mv.tier_index)
+	var is_cur_equipped := _training_cls == active_cls
+	_label(_page, Rect2(246, 108, 130, 36), String(cur_mv.class_name), 27, TEXT_DARK, false, TextRole.BODY)
+
+	# 倾斜锈红印章（固定墨色与轻倾斜）
+	var stamp := Control.new()
+	stamp.position = Vector2(368, 114)
+	stamp.size = Vector2(68, 30)
+	stamp.rotation = -0.09
+	stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stamp.draw.connect(func():
+		stamp.draw_rect(Rect2(0, 0, 68, 30), Color(RUST_RED, 0.06), true)
+		stamp.draw_rect(Rect2(0, 0, 68, 30), RUST_RED, false, 2.0)
+	)
+	_label(stamp, Rect2(0, 1, 68, 28), String(cur_mv.tier_name), 17, RUST_RED, true, TextRole.BODY)
+	_page.add_child(stamp)
+
+	if is_cur_equipped:
+		_label(_page, Rect2(666, 112, 82, 24), "● 使用中", 13, RUST_RED, true, TextRole.BODY)
+
+	# 离下一档的一句话提示（数字放大锈红色 + 手绘下划线）
+	var cur_hits := int(cur_mv.hits)
+	var next_hits := int(cur_mv.next_hits)
+	if bool(cur_mv.is_max):
+		_label(_page, Rect2(246, 152, 340, 28), "本命 · 累计命中 %d 次" % cur_hits, 19, RUST_RED, false, TextRole.BODY)
+	else:
+		var remain := maxi(1, next_hits - cur_hits)
+		var next_name := String(EquipSystem.MASTERY_TIERS[cur_tier + 1].name)
+		_label(_page, Rect2(246, 156, 72, 26), "再命中", 18, TEXT_DARK, false, TextRole.BODY)
+		var num_str := "%d" % remain
+		var num_w := maxf(34.0, float(num_str.length()) * 17.0)
+		var num_lbl := _label(_page, Rect2(316, 147, num_w, 34), num_str, 28, RUST_RED, true, TextRole.NUMBER)
+		num_lbl.tooltip_text = "累计命中 %d / %d" % [cur_hits, next_hits]
+		num_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		var num_ul := Node2D.new()
+		num_ul.draw.connect(func():
+			num_ul.draw_line(Vector2(318, 181), Vector2(316 + num_w, 179), RUST_RED, 2.2, true)
+		)
+		_page.add_child(num_ul)
+		_label(_page, Rect2(320 + num_w, 156, 180, 26), "次，达到%s" % next_name, 18, TEXT_DARK, false, TextRole.BODY)
+
+	# 武器大横插画（棍棒类使用刚抠好的高精手绘横画，其余暂用现有武器图或大幅剪影）
+	var art_rect := Rect2(262, 182, 476, 128)
+	var study_tex: Texture2D = null
+	if _training_cls == "club":
+		study_tex = STUDY_CLUB_TEX
+	elif _training_cls == "axe":
+		study_tex = _icon_tex("weapon_axe.png")
+	elif _training_cls == "heavy":
+		study_tex = _icon_tex("weapon_shield_breaker.png")
+	if study_tex != null:
+		var art := TextureRect.new()
+		art.texture = study_tex
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		art.position = art_rect.position
+		art.size = art_rect.size
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_page.add_child(art)
+	else:
+		var sketch := Node2D.new()
+		sketch.draw.connect(func():
+			_draw_weapon_silhouette(sketch, _training_cls, art_rect.get_center(), 3.4, Color(TEXT_DARK, 0.35))
+		)
+		_page.add_child(sketch)
+
+	# 底部五档等距刻度线 + 档内真实进度填充
+	var trail_y := 326.0
+	var x_start := 284.0
+	var x_end := 716.0
+	var step_x := (x_end - x_start) / 4.0
+	var prev_hits := int(EquipSystem.MASTERY_TIERS[cur_tier].hits)
+	var sub_ratio := 0.0 if bool(cur_mv.is_max) else clampf(
+		float(cur_hits - prev_hits) / maxf(1.0, float(next_hits - prev_hits)), 0.0, 1.0
+	)
+	var fill_x := x_end if bool(cur_mv.is_max) else x_start + (float(cur_tier) + sub_ratio) * step_x
+	var trail := Node2D.new()
+	trail.draw.connect(func():
+		trail.draw_line(Vector2(x_start, trail_y), Vector2(x_end, trail_y), Color(TEXT_DARK, 0.35), 1.6, true)
+		if fill_x > x_start:
+			trail.draw_line(Vector2(x_start, trail_y), Vector2(fill_x, trail_y), TEXT_DARK, 2.8, true)
+		for idx in 5:
+			var cx := x_start + float(idx) * step_x
+			var reached := idx <= cur_tier
+			if reached:
+				trail.draw_circle(Vector2(cx, trail_y), 6.2, TEXT_DARK, true, -1, true)
+			else:
+				trail.draw_circle(Vector2(cx, trail_y), 6.2, OAT_PAPER, true, -1, true)
+				trail.draw_arc(Vector2(cx, trail_y), 6.2, 0.0, TAU, 24, TEXT_DARK, 2.0, true)
+	)
+	_page.add_child(trail)
+
+	# 底部加成行（悬停任意档位节点可临时预览该档位加成）
+	var bonus_lbl := _label(_page, Rect2(246, 372, 500, 28), "", 17, TEXT_DARK, true, TextRole.BODY)
+	var update_bonus_text := func(preview_idx: int) -> void:
+		var show_idx := preview_idx if preview_idx >= 0 else (1 if cur_tier == 0 else cur_tier)
+		var td: Dictionary = EquipSystem.MASTERY_TIERS[show_idx]
+		var prefix := ""
+		if preview_idx >= 0 and preview_idx != cur_tier:
+			prefix = "%s后：" % String(td.name)
+		elif cur_tier == 0:
+			prefix = "顺手后："
+		var acc_suffix := ""
+		if EquipSystem.is_ranged_class(_training_cls):
+			var acc_table: Array = EquipSystem.WEAPON_ACCURACY.get(_training_cls, [100, 100, 100, 100, 100])
+			var acc_idx := preview_idx if preview_idx >= 0 else cur_tier
+			acc_suffix = "     命中 %d%%" % int(acc_table[clampi(acc_idx, 0, 4)])
+		elif cur_tier == 0 and preview_idx < 0:
+			acc_suffix = "（生疏15%擦伤）"
+		bonus_lbl.text = "%s攻击 +%d%%    攻速 +%d%%    暴击 +%d%%%s" % [
+			prefix, int(td.atk_pct), int(td.atk_speed), int(td.crit), acc_suffix,
+		]
+		bonus_lbl.add_theme_color_override("font_color", TEXT_MUTE if (cur_tier == 0 and preview_idx < 0) else TEXT_DARK)
+	update_bonus_text.call(-1)
+
+	for idx in 5:
+		var cx := x_start + float(idx) * step_x
+		var tname := String(EquipSystem.MASTERY_TIERS[idx].name)
+		var thits := int(EquipSystem.MASTERY_TIERS[idx].hits)
+		var hit_zone := Control.new()
+		hit_zone.position = Vector2(cx - 26, trail_y - 14)
+		hit_zone.size = Vector2(52, 46)
+		hit_zone.mouse_filter = Control.MOUSE_FILTER_PASS
+		hit_zone.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		hit_zone.tooltip_text = "%s（需累计命中 %d 次）" % [tname, thits]
+		hit_zone.mouse_entered.connect(update_bonus_text.bind(idx))
+		hit_zone.mouse_exited.connect(update_bonus_text.bind(-1))
+		_page.add_child(hit_zone)
+		_label(hit_zone, Rect2(0, 24, 52, 20), tname, 14, TEXT_DARK if idx <= cur_tier else TEXT_MUTE, true, TextRole.BODY)
+
+
+## 1. 用简洁手绘墨线绘制 12 大类武器的小剪影（用于训练页目录与占位插画）。
+func _draw_weapon_silhouette(canvas: CanvasItem, cls_id: String, center: Vector2, sc: float, col: Color) -> void:
+	# 步骤1：按武器大类绘制斜向特征轮廓。
+	var w := 2.4 * sc
+	match cls_id:
+		"club":
+			canvas.draw_line(center + Vector2(-12, 9) * sc, center + Vector2(10, -8) * sc, col, w * 1.4, true)
+			canvas.draw_circle(center + Vector2(9, -7) * sc, 3.6 * sc, col)
+		"axe":
+			canvas.draw_line(center + Vector2(-11, 10) * sc, center + Vector2(9, -9) * sc, col, w, true)
+			var head := PackedVector2Array([
+				center + Vector2(3, -8) * sc, center + Vector2(12, -10) * sc,
+				center + Vector2(12, 0) * sc, center + Vector2(5, -2) * sc,
+			])
+			canvas.draw_colored_polygon(head, col)
+		"blade":
+			canvas.draw_line(center + Vector2(-12, 9) * sc, center + Vector2(12, -9) * sc, col, w * 0.9, true)
+			canvas.draw_line(center + Vector2(-8, 2) * sc, center + Vector2(-2, 8) * sc, col, w, true)
+		"heavy":
+			canvas.draw_line(center + Vector2(-11, 10) * sc, center + Vector2(7, -6) * sc, col, w, true)
+			canvas.draw_rect(Rect2(center + Vector2(2, -12) * sc, Vector2(10, 10) * sc), col)
+		"polearm":
+			canvas.draw_line(center + Vector2(-13, 10) * sc, center + Vector2(8, -7) * sc, col, w * 0.85, true)
+			var tip := PackedVector2Array([
+				center + Vector2(6, -9) * sc, center + Vector2(14, -11) * sc, center + Vector2(10, -3) * sc,
+			])
+			canvas.draw_colored_polygon(tip, col)
+		"shield":
+			canvas.draw_arc(center + Vector2(-3, 0) * sc, 8.5 * sc, 0.0, TAU, 20, col, w, true)
+			canvas.draw_circle(center + Vector2(-3, 0) * sc, 2.5 * sc, col)
+			canvas.draw_circle(center + Vector2(9, 2) * sc, 4.0 * sc, col)
+		"throw":
+			canvas.draw_line(center + Vector2(-9, 8) * sc, center + Vector2(8, -7) * sc, col, w * 1.2, true)
+			canvas.draw_arc(center + Vector2(4, -2) * sc, 10.0 * sc, -2.2, -0.4, 10, Color(col, 0.55), 1.4 * sc, true)
+		"bow":
+			canvas.draw_arc(center + Vector2(-2, 0) * sc, 10.0 * sc, -1.3, 1.3, 14, col, w, true)
+			canvas.draw_line(center + Vector2(-1, -10) * sc, center + Vector2(-1, 10) * sc, col, 1.3 * sc, true)
+			canvas.draw_line(center + Vector2(-10, 0) * sc, center + Vector2(12, 0) * sc, col, 1.6 * sc, true)
+		"pistol":
+			canvas.draw_rect(Rect2(center + Vector2(-8, -6) * sc, Vector2(18, 6) * sc), col)
+			canvas.draw_line(center + Vector2(-6, -1) * sc, center + Vector2(-9, 9) * sc, col, w * 1.4, true)
+		"smg":
+			canvas.draw_rect(Rect2(center + Vector2(-12, -5) * sc, Vector2(24, 6) * sc), col)
+			canvas.draw_line(center + Vector2(0, 1) * sc, center + Vector2(2, 10) * sc, col, w * 1.2, true)
+			canvas.draw_line(center + Vector2(-9, 1) * sc, center + Vector2(-11, 9) * sc, col, w * 1.2, true)
+		"shotgun":
+			canvas.draw_line(center + Vector2(-13, 6) * sc, center + Vector2(13, -6) * sc, col, w * 1.4, true)
+			canvas.draw_line(center + Vector2(-13, 9) * sc, center + Vector2(-5, 5) * sc, col, w * 1.8, true)
+		_:
+			canvas.draw_polyline(PackedVector2Array([
+				center + Vector2(-10, 8) * sc, center + Vector2(-2, -2) * sc,
+				center + Vector2(3, 2) * sc, center + Vector2(11, -9) * sc,
+			]), col, w, true)
 
 
 ## 1. 基础属性或附加词条有一项非零就算有加成。
@@ -1864,14 +2571,18 @@ func _finish_banner() -> void:
 		pending.call()
 
 
-## 1. 检查界面占用的区域，拖窗时允许按住统计牌。
+## 1. 检查主窗口内界面占用的区域，拖窗时允许按住统计牌。
 func _over_controls(pos: Vector2, include_tag := true) -> bool:
-	# 步骤1：窗口按钮、手账和菜单始终保留点击。
+	# 步骤1：独立弹窗不在主窗口坐标系内，只检查主窗上的极简控件。
 	if _windows.visible and _windows.get_global_rect().has_point(pos):
 		return true
-	if _popup.visible and _popup.get_global_rect().has_point(pos):
+	if _map.visible and _map.get_global_rect().has_point(pos):
 		return true
-	return _menu.get_global_rect().has_point(pos) or (include_tag and _tag.get_global_rect().has_point(pos))
+	if _bookmark.visible and _bookmark.get_global_rect().has_point(pos):
+		return true
+	if _rail.visible and _rail.get_global_rect().has_point(pos):
+		return true
+	return include_tag and _tag.visible and _tag.get_global_rect().has_point(pos)
 
 
 func is_over_player() -> bool:
@@ -1879,7 +2590,7 @@ func is_over_player() -> bool:
 
 
 func is_popup_open() -> bool:
-	return _popup.visible
+	return _popup_win.visible
 
 
 func is_pointer_over_ui(include_tag := true) -> bool:
@@ -1913,14 +2624,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		_handle_shortcut(event)
 		return
-	# 步骤2：悬停主角仍只影响血条。
+	# 步骤2：悬停主角仍只影响血条，独立浮窗由关闭钮或 Esc 收起。
 	if event is InputEventMouseMotion:
 		_show_windows(_windows.get_global_rect().grow(40).has_point(event.position))
 		return
-	# 步骤3：挂带和弹窗内的点击交给控件。
-	if not _popup.visible:
-		return
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT] and not _over_controls(event.position):
-			_close_menu()
-			get_viewport().set_input_as_handled()

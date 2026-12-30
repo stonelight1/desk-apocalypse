@@ -73,6 +73,8 @@ const ZOMBIE_FRAMES := [
 ]
 const ZOMBIE_SCALE := Vector2.ONE * 0.39
 const ZOMBIE_TYPE_SCALES := [1.05, 0.86, 0.98]
+# 对应安全帽(15防)、破衣(0防)、纸箱(5防)
+const ZOMBIE_DEFS := [15, 0, 5]
 const PLAYER_FRAMES_PATH := "res://UI/Assets/Characters/Player/Config/player_gpt_frames.tres"
 const PLAYER_SB_FRAMES_PATH := "res://UI/Assets/Characters/Player/Config/player_shield_breaker_frames.tres"
 const PLAYER_AXE_FRAMES_PATH := "res://UI/Assets/Characters/Player/Config/player_fire_axe_frames.tres"
@@ -1379,8 +1381,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
 		return
-	# 统计牌只显示提示，按住它也能拖动窗口。
-	if hud.is_popup_open() or hud.is_pointer_over_ui(false):
+	# 统计牌只显示提示，按住它也能拖动窗口；独立浮窗不阻塞主窗互动。
+	if hud.is_pointer_over_ui(false):
 		return
 	# 步骤2：先判断猫，避免同一次按下又开始拖窗。
 	if _hit_wall_cat(event.position):
@@ -1594,9 +1596,12 @@ func _is_shield_target(target: Dictionary) -> bool:
 ## 1.1 命中后只画一道刀光，按目标恢复专注。
 ## 2. 按挡盾后实际扣掉的血量吸血。
 func _resolve_player_attack() -> void:
-	# 步骤1：穿透按固定伤害加在暴击之后。
+	# 步骤1：先判命中与擦伤，穿透在伤害结算时用于抵消目标防御。
 	var dealt := 0
 	var focus_gain := 0.0
+	var weapon: Dictionary = equipped.get("weapon", {})
+	var acc_pct := EquipSystem.get_accuracy_pct(weapon, weapon_mastery)
+	var glance_pct := EquipSystem.get_glancing_pct(weapon, weapon_mastery)
 	for z in _combat_targets():
 		if z["dead"]:
 			continue
@@ -1604,13 +1609,18 @@ func _resolve_player_attack() -> void:
 		var dist := absf(znode.position.x - player_node.position.x)
 		var hit_reach := PLAYER_ATTACK_RANGE + (42.0 if _is_shield_target(z) else 8.0)
 		if dist <= hit_reach:
-			var critical := combat_rng.randi_range(1, 100) <= int(stats.crit)
+			if acc_pct < 100 and combat_rng.randi_range(1, 100) > acc_pct:
+				_spawn_float_text(znode.position + Vector2(0.0, -148.0), "偏了", Color("#c9c2b8"), 16, 0.65)
+				continue
+			var glancing := glance_pct > 0 and combat_rng.randi_range(1, 100) <= glance_pct
+			var critical := not glancing and combat_rng.randi_range(1, 100) <= int(stats.crit)
 			var damage := int(stats.atk)
-			if critical:
+			if glancing:
+				damage = maxi(1, roundi(float(damage) * EquipSystem.MELEE_GLANCE_MULT))
+			elif critical:
 				damage = roundi(damage * float(stats.crit_dmg) / 100.0)
-			damage += int(stats.pen)
 			var before := int(z.hp)
-			_damage_zombie(z, damage, critical)
+			_damage_zombie(z, damage, critical, Strike.NORMAL, glancing)
 			dealt += before - int(z.hp)
 			focus_gain += SkillSystem.FOCUS_ON_CRIT if critical else SkillSystem.FOCUS_ON_HIT
 	# 步骤1.1：命中才画刀光，多目标只画一次，并累积当前武器大类熟练度。
@@ -2301,6 +2311,7 @@ func _spawn_zombie(start_x: float) -> void:
 		"base_scale": base_scale,
 		"speed": speed,
 		"hp": CH1_ZOMBIE_HP if first_chapter else ZOMBIE_MAX_HP,
+		"def": ZOMBIE_DEFS[variant_idx],
 		"damage": CH1_ZOMBIE_DAMAGE if first_chapter else ZOMBIE_DAMAGE,
 		"interval": CH1_ATTACK_INTERVAL if first_chapter else ZOMBIE_ATTACK_INTERVAL,
 		"dead": false,
@@ -2365,23 +2376,31 @@ func _update_zombies(delta: float) -> void:
 ## 3. 死亡时发奖励并翻倒淡出，否则压缩回弹。
 ## 3.1 翻倒时收窄身体，重击时多翻一点再弹回。
 ## 3.2 仅存活时保留可打断的受击动画。
-func _damage_zombie(z: Dictionary, amount: int, critical := false, strike: Strike = Strike.NORMAL) -> void:
-	# 步骤1：先取命中点，再移动受击目标。
+func _damage_zombie(z: Dictionary, amount: int, critical := false, strike: Strike = Strike.NORMAL, glancing := false) -> void:
+	# 步骤1：先取命中点，破盾命中立刻让盾卫进入破盾眩晕并降防。
 	if strike == Strike.NORMAL:
 		sound_bank.play("hit", -4.0 if not critical else -1.5, 0.04)
 	var node: Node2D = z["node"]
 	var impact := _impact_for(z, strike)
 	var direction := -1.0 if node.position.x < player_node.position.x else 1.0
+	if node is BossSystem and impact == Impact.BREAK_SHIELD and not (node as BossSystem).shield_broken:
+		(node as BossSystem).break_shield()
+		_refresh_boss_bar()
 	_play_impact(_target_hit_position(z), impact, strike, direction)
-	var prefix := "重挥 " if strike == Strike.HEAVY else ""
-	# 步骤1.1：普攻、重挥和飞来的铁管共用此处。
+	var prefix := "重挥 " if strike == Strike.HEAVY else ("擦伤 " if glancing else "")
+	# 步骤1.1：按防御/(防御+50)与穿透折算实际伤害，普攻/重挥/飞管共用。
+	var target_def := (node as BossSystem).current_def() if node is BossSystem else int(z.get("def", 0))
+	var final_dmg := EquipSystem.calc_mitigated_damage(amount, target_def, int(stats.pen))
 	if node is BossSystem:
-		_damage_boss(amount, critical, prefix, impact == Impact.BLOCK)
+		_damage_boss(final_dmg, critical, prefix, impact == Impact.BLOCK)
 		return
 	var sp: AnimatedSprite2D = z["sprite"]
-	z["hp"] = maxi(int(z["hp"]) - amount, 0)
+	z["hp"] = maxi(int(z["hp"]) - final_dmg, 0)
 	var text_pos := node.position + Vector2(0.0, -135.0 if prefix.is_empty() else -165.0)
-	_spawn_damage_text(text_pos, prefix + "-%d" % amount, critical)
+	if glancing:
+		_spawn_float_text(text_pos, prefix + "-%d" % final_dmg, Color("#cfc6b8"), 15, 0.65)
+	else:
+		_spawn_damage_text(text_pos, prefix + "-%d" % final_dmg, critical)
 
 	# 步骤2：取消前扑，从当前姿势后退。
 	var motion: Tween = z.get("motion")
@@ -2434,10 +2453,10 @@ func _damage_zombie(z: Dictionary, amount: int, critical := false, strike: Strik
 ## 1. 扣血，重新计算手表显示时间。
 ## 2. 生命归零时复活，撤离盾卫后立即保存。
 func _damage_player(amount: int) -> void:
-	# 步骤1：连续受伤从最后一次计时。
+	# 步骤1：连续受伤从最后一次计时，主角防御按 防御/(防御+50) 折算免伤。
 	if watch_unlocked:
 		watch_display_left = DAMAGE_DISPLAY_SECONDS
-	amount = maxi(1, amount - int(stats.def))
+	amount = EquipSystem.calc_mitigated_damage(amount, int(stats.def), 0)
 	player_hp = maxi(player_hp - amount, 0)
 	_spawn_float_text(player_node.position + Vector2(0.0, -155.0), "-%d" % amount, Color(1.0, 0.45, 0.42), 18)
 	player_sprite.modulate = Color(1.5, 0.9, 0.9)

@@ -9,7 +9,7 @@ signal impact(center: Vector2, radius: float, damage: int, slam: bool)
 const FIRST_KILLS := 35
 const KILL_INTERVAL := 35
 const CH1_MINI := {
-	"name": "晚班便利店员", "is_final": false, "max_hp": 520, "speed": 92.0, "reach": 142.0,
+	"name": "晚班便利店员", "is_final": false, "max_hp": 520, "def": 8, "broken_def": 8, "speed": 92.0, "reach": 142.0,
 	"frames_path": "res://UI/Assets/Enemies/MiniBoss_Ch1_Clerk/mini_clerk_frames.tres", "scale": 0.44, "foot_offset": 240.0,
 	"skill_anim": &"attack", "hit_offset": Vector2(55, -88), "shadow": Vector2(142.0, 22.0),
 	"parts_reward": 6, "bandage_reward": 2, "exp_reward": 45, "min_quality": 1,
@@ -18,7 +18,7 @@ const CH1_MINI := {
 	"slam": {"name": "拖把横扫", "cooldown": 6.0, "windup": 0.65, "damage": 20, "radius": 128.0},
 }
 const CH1 := {
-	"name": "铁链路障盾卫", "is_final": true, "max_hp": 1400, "speed": 72.0, "reach": 152.0,
+	"name": "铁链路障盾卫", "is_final": true, "max_hp": 1400, "def": 60, "broken_def": 15, "speed": 72.0, "reach": 152.0,
 	"frames_path": "res://UI/Assets/Enemies/Boss_Ch1_Heavy/boss_ch1_heavy_frames.tres", "scale": 0.56, "foot_offset": 320.0,
 	"skill_anim": &"slam", "hit_offset": Vector2(215, -180) * 0.56, "shadow": Vector2(186.0, 28.0),
 	"parts_reward": 10, "bandage_reward": 2, "exp_reward": 90, "min_quality": 2,
@@ -34,6 +34,7 @@ var definition: Dictionary
 var target: Dictionary
 var phase := Phase.APPROACH
 var skill_hint := ""
+var shield_broken := false
 var _body := AnimatedSprite2D.new()
 var _has_skill_anim := false
 var _pounce_cd := 0.0
@@ -160,6 +161,27 @@ func _wind_up() -> void:
 		_left = RECOVERY
 		skill_hint = ""
 		impact.emit(position + _center, float(_attack.radius), int(_attack.damage), slam)
+
+
+## 1. 返回当前生效防御力（盾卫破盾后防御从 60 骤降到 15）。
+func current_def() -> int:
+	# 步骤1：破盾后立即切换为破盾防御。
+	if shield_broken:
+		return int(definition.get("broken_def", definition.get("def", 0)))
+	return int(definition.get("def", 0))
+
+
+## 1. 触发破盾：防御骤降并让 Boss 陷入 1.6 秒眩晕硬直。
+func break_shield() -> void:
+	# 步骤1：同一场战斗只触发一次破盾硬直。
+	if shield_broken or phase == Phase.DEAD:
+		return
+	shield_broken = true
+	phase = Phase.RECOVER
+	_left = 1.6
+	skill_hint = "破盾眩晕！"
+	_body.pause()
+	queue_redraw()
 
 
 ## 1. 让命中点跟随身体移动和转动。

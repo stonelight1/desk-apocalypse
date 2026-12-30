@@ -23,9 +23,22 @@ const AFFIX_NAMES := {
 const AFFIX_VALUES := {"crit": 3, "atk_speed": 5, "crit_dmg": 10, "cdr": 3, "lifesteal": 2, "pen": 2}
 const BASE_NAMES := {"atk": "攻击", "hp": "生命", "def": "防御"}
 const BASE_HP := 120
-const LEVEL_ATK_STEP := 3
+const BASE_ATK := 12
+const LEVEL_ATK_STEP := 2
 const LEVEL_CRIT_DMG_STEP := 2
 const LEVEL_SPEED_STEP := 0.015
+const DEF_CONSTANT := 50.0
+const MELEE_UNSKILLED_GLANCE_PCT := 15
+const MELEE_GLANCE_MULT := 0.75
+const RANGED_CLASSES := ["throw", "bow", "pistol", "smg", "shotgun", "tech"]
+const WEAPON_ACCURACY := {
+	"throw": [65, 80, 92, 100, 100],
+	"smg": [65, 80, 92, 100, 100],
+	"bow": [75, 86, 94, 100, 100],
+	"pistol": [75, 86, 94, 100, 100],
+	"shotgun": [85, 94, 100, 100, 100],
+	"tech": [100, 100, 100, 100, 100],
+}
 const WEAPON_CLASSES := {
 	"club": "棍棒类", "axe": "斧类", "blade": "长刃刀", "heavy": "重械类",
 	"polearm": "长柄类", "shield": "拳盾类", "throw": "投掷类", "bow": "弓弩类",
@@ -55,7 +68,7 @@ const BLUEPRINTS := {
 		"slot": "weapon",
 		"quality": 2,
 		"cost_parts": 12,
-		"base": {"atk": 22},
+		"base": {"atk": 42},
 		"affixes": {"pen": 8},
 		"anti_shield": true,
 		"desc": "加固重型铁管，可击穿第1章盾卫的铁链大盾",
@@ -65,12 +78,12 @@ const BLUEPRINTS := {
 var next_item_id := 2
 
 
-## 1. 起始球棍占用编号 1，不加攻击。
+## 1. 起始球棍占用编号 1，自带 26 基础攻击。
 static func initial_equipment() -> Dictionary:
-	# 步骤1：防具和饰品留空。
+	# 步骤1：主角基础力气为 12，加上起始木棒 26 攻后与原开局 38 攻保持一致。
 	return {
 		"weapon": {"id": 1, "slot": "weapon", "name": "带钉棒球棍", "quality": 0,
-			"base": {"atk": 0}, "affixes": {}},
+			"base": {"atk": 26}, "affixes": {}},
 		"armor": {}, "accessory": {},
 	}
 
@@ -154,26 +167,28 @@ func roll_drop(chapter_idx: int, rng: RandomNumberGenerator, max_quality := 4) -
 		weights[q] = 0.0
 	var quality := rng.rand_weighted(weights)
 	var slot: String = SLOTS.keys()[rng.randi_range(0, SLOTS.size() - 1)]
-	# 步骤2：抽过的词条移出候选列表。
+	# 步骤2：抽过的词条移出候选列表，武器承担主要攻击力，防具提供免伤防御。
 	var tier := quality + 1
+	var names: Array = NAMES[slot]
+	var picked_name: String = names[rng.randi_range(0, names.size() - 1)]
 	var base := {}
 	match slot:
 		"weapon":
-			base = {"atk": 4 * tier}
+			var heavy_bonus := 4 if picked_name == "消防斧" else 0
+			base = {"atk": 22 + 5 * tier + heavy_bonus}
 		"armor":
-			base = {"hp": 12 * tier, "def": tier}
+			base = {"hp": 14 * tier, "def": 6 * tier}
 		"accessory":
-			base = {"atk": 2 * tier, "hp": 6 * tier}
+			base = {"atk": 3 * tier, "hp": 8 * tier}
 	var choices := AFFIX_NAMES.keys()
 	var affixes := {}
 	for i in range(AFFIX_COUNTS[quality]):
 		var key: String = choices.pop_at(rng.randi_range(0, choices.size() - 1))
 		affixes[key] = AFFIX_VALUES[key] + quality - 1
 	# 步骤3：同名装备也能按编号区分。
-	var names: Array = NAMES[slot]
 	var item := {
 		"id": next_item_id, "slot": slot, "quality": quality,
-		"name": names[rng.randi_range(0, names.size() - 1)], "base": base, "affixes": affixes,
+		"name": picked_name, "base": base, "affixes": affixes,
 	}
 	next_item_id += 1
 	return item
@@ -266,24 +281,70 @@ static func get_mastery_view(weapon: Dictionary, mastery_map: Dictionary) -> Dic
 	}
 
 
+## 1. 判断武器大类是否属于远程类。
+static func is_ranged_class(cls: String) -> bool:
+	# 步骤1：远程 6 大类按各自准头随熟练度成长。
+	return cls in RANGED_CLASSES
+
+
+## 1. 计算当前武器在对应熟练度档位下的命中率（百分比）。
+static func get_accuracy_pct(weapon: Dictionary, mastery_map: Dictionary) -> int:
+	# 步骤1：近战默认 100% 命中，远程按大类基础准头与熟练度查表。
+	var cls := get_weapon_class(weapon)
+	if not WEAPON_ACCURACY.has(cls):
+		return 100
+	var hits := maxi(0, int(mastery_map.get(cls, 0)))
+	var tier_idx := clampi(get_mastery_tier(hits), 0, 4)
+	var table: Array = WEAPON_ACCURACY[cls]
+	return int(table[tier_idx])
+
+
+## 1. 计算近战武器在生疏档的擦伤概率（顺手后归零）。
+static func get_glancing_pct(weapon: Dictionary, mastery_map: Dictionary) -> int:
+	# 步骤1：远程用命中率，近战仅在生疏档有 15% 擦伤（打 75 折）。
+	var cls := get_weapon_class(weapon)
+	if is_ranged_class(cls):
+		return 0
+	var hits := maxi(0, int(mastery_map.get(cls, 0)))
+	return MELEE_UNSKILLED_GLANCE_PCT if get_mastery_tier(hits) == 0 else 0
+
+
+## 1. 按防御/(防御+50)计算免伤百分比（供界面展示）。
+static func def_reduction_pct(def_val: int) -> int:
+	# 步骤1：防御非负时平滑趋近上限，永不 100% 无敌。
+	var d := maxi(0, def_val)
+	return roundi(float(d) / (float(d) + DEF_CONSTANT) * 100.0)
+
+
+## 1. 扣除穿透后的有效防御，按防御/(防御+50)折算实际伤害。
+static func calc_mitigated_damage(raw_damage: int, target_def: int, attacker_pen := 0) -> int:
+	# 步骤1：穿透直接抵消目标防御，至少造成 1 点伤害。
+	var eff_def := maxi(0, target_def - maxi(0, attacker_pen))
+	var reduction := float(eff_def) / (float(eff_def) + DEF_CONSTANT)
+	return maxi(1, roundi(float(raw_damage) * (1.0 - reduction)))
+
+
 ## 1. 按体能等级计算基础属性（升级长爆发/攻速/耐力，不凭空暴涨生命）。
-## 2. 累加穿戴装备的基础属性与词条。
+## 2. 累加穿戴装备的基础属性与词条（兼容老存档 0 攻木棒自动补 26 攻）。
 static func calc_stats(equipped: Dictionary, level := 1) -> Dictionary:
-	# 步骤1：每级体能提升攻击+3、暴伤+2%、攻速+1.5%，每2级冷却+1%（耐力）。
+	# 步骤1：主角基础力气 12，每级体能提升力量+2、暴伤+2%、攻速+1.5%，每2级冷却+1%。
 	var bonus_levels := maxi(level - 1, 0)
 	var stats := {
 		"max_hp": BASE_HP,
-		"atk": 38 + bonus_levels * LEVEL_ATK_STEP,
+		"atk": BASE_ATK + bonus_levels * LEVEL_ATK_STEP,
 		"def": 0, "crit": 0, "crit_dmg": 150 + bonus_levels * LEVEL_CRIT_DMG_STEP,
 		"atk_speed": 1.0 + float(bonus_levels) * LEVEL_SPEED_STEP,
 		"cdr": floori(float(bonus_levels) / 2.0), "lifesteal": 0, "pen": 0,
 	}
-	# 步骤2：只计算身上三件装备。
+	# 步骤2：只计算身上三件装备，老存档 0 攻起始木棒自动补回 26 攻。
 	for item: Dictionary in equipped.values():
 		if item.is_empty():
 			continue
 		for key in item.base:
-			stats["max_hp" if key == "hp" else key] += int(item.base[key])
+			var val := int(item.base[key])
+			if key == "atk" and val == 0 and String(item.get("name", "")) == "带钉棒球棍":
+				val = 26
+			stats["max_hp" if key == "hp" else key] += val
 		for key in item.affixes:
 			if key == "atk_speed":
 				stats.atk_speed += float(item.affixes[key]) / 100.0
